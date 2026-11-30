@@ -44,6 +44,18 @@ jobs:
         run: |
           git config user.name "aktie-bot"
           git config user.email "aktie-bot@users.noreply.github.com"
-          git add docs/data.json docs/history; for f in docs/ai.json docs/ai_status.json; do [ -f "$f" ] && git add "$f"; done; true
-          git diff --cached --quiet || git commit -m "Börsdata $(date -u +'%Y-%m-%d %H:%M') UTC"
-          git pull --rebase -q && git push
+          # Lägg resultatet åt sidan, hämta senaste versionen och lägg tillbaka det,
+          # så att två körningar efter varandra aldrig krockar.
+          mkdir -p /tmp/out && cp -r docs/data.json docs/history /tmp/out/ 2>/dev/null || true
+          for f in ai.json ai_status.json; do [ -f "docs/$f" ] && cp "docs/$f" /tmp/out/ || true; done
+          for attempt in 1 2 3; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            cp -r /tmp/out/* docs/
+            git add docs/data.json docs/history
+            for f in ai.json ai_status.json; do [ -f "docs/$f" ] && git add "docs/$f" || true; done
+            git diff --cached --quiet && exit 0
+            git commit -q -m "Börsdata $(date -u +'%Y-%m-%d %H:%M') UTC"
+            git push -q && exit 0
+            sleep 10
+          done
+          exit 1
