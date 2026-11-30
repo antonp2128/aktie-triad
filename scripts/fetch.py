@@ -107,7 +107,7 @@ def save_history(t, ticker):
     (HIST / f"{ticker}.json").write_text(json.dumps(pts, separators=(",", ":")), encoding="utf-8")
 
 
-def analyze(symbol, meta):
+def analyze(symbol, meta):  # meta = bolagsnamn
     t = yf.Ticker(symbol)
     info = t.info or {}
     price = f(info.get("currentPrice")) or f(info.get("regularMarketPrice"))
@@ -212,6 +212,8 @@ def analyze(symbol, meta):
     gms = [g / rv * 100 for g, rv in pair(gross, revenue) if rv]
     gm_std = statistics.pstdev(gms) if len(gms) >= 3 else None
     invest = [c + rd for c, rd in pair(capex, rnd)] if rnd else capex
+    imp = [abs(x) for x in (row(cf, "Asset Impairment Charge", "Impairment Of Capital Assets") or row(inc, "Impairment Of Capital Assets", "Write Off"))]
+    big_impairment = any(i > 0.05 * rv for i, rv in pair(imp, revenue) if rv) if imp else False
     invest_kept = (min(invest) / mean(invest)) if len(invest) >= 3 and mean(invest) else None
 
     # Prognos (från historiken)
@@ -221,16 +223,18 @@ def analyze(symbol, meta):
     pe_now = price / eps if eps and eps > 0 else None
     target_pe = max(8.0, min(25.0, pe_now)) if pe_now else 15.0
 
+    mcap_msek = price * shares / 1e6
+    segment = "Large Cap" if mcap_msek >= 11000 else "Mid Cap" if mcap_msek >= 1700 else "Small Cap"
     prev = f(info.get("regularMarketPreviousClose")) or f(info.get("previousClose"))
     save_history(t, symbol.replace(".ST", ""))
     M = lambda x: r(x * fx / 1e6, 0) if x is not None else None  # noqa: E731  -> MSEK
 
     return {
         "id": symbol,
-        "name": meta[0],
+        "name": meta,
         "ticker": symbol.replace(".ST", ""),
         "sector": info.get("sector") or "",
-        "segment": meta[1],
+        "segment": segment,
         "price": r(price),
         "change": r(price / prev - 1, 4) if prev else None,
         "currency": cur,
@@ -256,6 +260,7 @@ def analyze(symbol, meta):
             "revRecent": r(rev_recent, 1),
             "rdShare": r(rd_share, 1),
             "grossStd": r(gm_std, 1),
+            "bigImpairment": big_impairment,
             "investKept": r(invest_kept, 2),
             "sectorMargin": None,
         },

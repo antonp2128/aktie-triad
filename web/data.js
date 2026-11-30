@@ -126,7 +126,9 @@ export function fisherCalc(d) {
   const diff = N(m.opMargin) !== null && N(m.sectorMargin) !== null ? m.opMargin - m.sectorMargin : null;
   q.P5 = { score: diff !== null ? band(diff, [[5, 5], [1, 4], [-2, 3], [-6, 2]]) : band(m.opMargin, [[20, 5], [15, 4], [10, 3], [5, 2]]), why: diff !== null ? `Rörelsemarginal ${pct(m.opMargin)} mot branschens ${pct(m.sectorMargin)}.` : `Rörelsemarginal ${pct(m.opMargin)}.` };
   q.P6 = { score: m.marginTrend ? { stigande: 5, stabil: 4, fallande: 2 }[m.marginTrend] : null, why: `Rörelsemarginalen är ${m.marginTrend || 'okänd'} (${pct(m.opMarginFirst)} → ${pct(m.opMargin)}).` };
-  q.P10 = { score: bandLow(m.grossStd, [[1, 5], [2, 4], [4, 3], [7, 2]]), why: N(m.grossStd) === null ? 'Bruttomarginal redovisas inte.' : `Bruttomarginalen varierar ±${f1(m.grossStd)} procentenheter mellan åren.` };
+  let p10 = bandLow(m.grossStd, [[1, 5], [2, 4], [4, 3], [7, 2]]);
+  if (m.bigImpairment) p10 = Math.max(1, (p10 ?? 3) - 2);
+  q.P10 = { score: p10, why: `${N(m.grossStd) === null ? 'Bruttomarginal redovisas inte.' : `Bruttomarginalen varierar ±${f1(m.grossStd)} procentenheter mellan åren.`}${m.bigImpairment ? ' Stora nedskrivningar något år drar ner.' : ''}` };
   q.P12 = { score: band(m.investKept, [[0.9, 5], [0.8, 4], [0.65, 3], [0.5, 2]]), why: N(m.investKept) === null ? 'För lite data om investeringar.' : `Sämsta årets investeringar (inkl. FoU) var ${fmt(m.investKept * 100, 0)} % av snittet.` };
   q.P13 = { score: bandLow(m.dilution, [[0.5, 5], [2, 4], [5, 3], [10, 2]]), why: `Antalet aktier har ändrats ${pct(m.dilution)}.` };
   for (const k of ['P4', 'P7', 'P8', 'P9', 'P11', 'P14', 'P15']) {
