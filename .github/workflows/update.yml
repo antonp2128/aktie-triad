@@ -3,7 +3,8 @@ name: Uppdatera börsdata
 on:
   schedule:
     - cron: "40 17 * * 1-5"          # nyckeltal + kurser, varje vardagskväll (UTC)
-    - cron: "*/5 7-16 * * 1-5"      # kurser var 5:e minut under börsdagen (UTC)
+    - cron: "*/5 7-16 * * 1-5"       # kurser var 5:e minut under börsdagen (UTC)
+    - cron: "15 6 * * 6"             # AI-bedömning av Fisher, lördag morgon
   workflow_dispatch:
   push:
     branches: [main]
@@ -19,23 +20,28 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r scripts/requirements.txt
-      - name: Hämta nyckeltal (kväll, manuell körning eller första gången)
-        if: github.event.schedule != '*/5 7-16 * * 1-5' || hashFiles('docs/data.json') == ''
+      - name: Hämta nyckeltal (kväll, manuell körning eller ändrade skript)
+        if: github.event.schedule != '*/5 7-16 * * 1-5' && github.event.schedule != '15 6 * * 6'
         run: python scripts/fetch.py
       - name: Uppdatera kurser
-        if: github.event.schedule == '*/5 7-16 * * 1-5' && hashFiles('docs/data.json') != ''
+        if: github.event.schedule == '*/5 7-16 * * 1-5'
         run: python scripts/prices.py
+      - name: AI-bedömning av Fishers kvalitativa punkter
+        if: github.event.schedule == '15 6 * * 6' || github.event_name == 'workflow_dispatch' || hashFiles('docs/ai.json') == ''
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python scripts/ai_fisher.py
       - name: Spara datan
         run: |
           git config user.name "aktie-bot"
           git config user.email "aktie-bot@users.noreply.github.com"
-          git add docs/data.json docs/history
+          git add docs/data.json docs/history docs/ai.json 2>/dev/null || git add docs/data.json docs/history
           git diff --cached --quiet || git commit -m "Börsdata $(date -u +'%Y-%m-%d %H:%M') UTC"
           git pull --rebase -q && git push

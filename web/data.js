@@ -1,173 +1,150 @@
-// Logik, exempelbolag och poängsättning för The Value & Growth Triad
-
-export const FISHER_BLOCKS = [
-  {
-    key: 'growth',
-    title: 'Tillväxt & FoU',
-    questions: [
-      'Har bolaget produkter eller tjänster med potential för mångårig omsättningstillväxt?',
-      'Omvandlas forskning och utveckling effektivt till lönsamma produkter?',
-    ],
-  },
-  {
-    key: 'margins',
-    title: 'Marginaler & Kapital',
-    questions: [
-      'Försvarar eller ökar bolaget sina vinstmarginaler över tid?',
-      'Sker tillväxten utan utspädande nyemissioner?',
-    ],
-  },
-  {
-    key: 'mgmt',
-    title: 'Ledning & Scuttlebutt',
-    questions: [
-      'Har ledningen hög integritet och är öppen även vid motgångar?',
-      'Är säljorganisation och personalrelationer bättre än konkurrenternas?',
-    ],
-  },
-];
-
-const fisher = (g1, g2, m1, m2, l1, l2) => ({
-  growth: { scores: [g1, g2], note: '' },
-  margins: { scores: [m1, m2], note: '' },
-  mgmt: { scores: [l1, l2], note: '' },
-});
-
-export const EMPTY = {
-  name: '',
-  ticker: '',
-  price: '',
-  shares: '',
-  graham: { pe3: '', pb: '', eps: '', bvps: '', currentRatio: '', profit10y: false, dividends: false },
-  buffett: { roe5: '', opMargin: '', marginTrend: 'stabil', netDebtEbitda: '', fcfGrowing: false, evEbit: '' },
-  fisher: fisher(3, 3, 3, 3, 3, 3),
-  forecast: { revenue: '', growth: 5, margin: '', targetPE: '', discount: 10 },
-};
-
-// Ungefärliga exempelvärden – ej aktuella siffror
-export const EXAMPLES = [
-  {
-    label: 'Volvo B – moget värdebolag',
-    data: {
-      name: 'Volvo', ticker: 'VOLV-B', price: 260, shares: 2033,
-      graham: { pe3: 10.5, pb: 2.6, eps: 24, bvps: 100, currentRatio: 1.2, profit10y: true, dividends: true },
-      buffett: { roe5: 24, opMargin: 12, marginTrend: 'stabil', netDebtEbitda: 0.4, fcfGrowing: false, evEbit: 10 },
-      fisher: fisher(3, 3, 3, 4, 4, 4),
-      forecast: { revenue: 500000, growth: 3, margin: 9.5, targetPE: 12, discount: 10 },
-    },
-  },
-  {
-    label: 'Atlas Copco A – kvalitetsbolag',
-    data: {
-      name: 'Atlas Copco', ticker: 'ATCO-A', price: 165, shares: 4870,
-      graham: { pe3: 28, pb: 7.8, eps: 5.6, bvps: 21, currentRatio: 1.5, profit10y: true, dividends: true },
-      buffett: { roe5: 28, opMargin: 21, marginTrend: 'stabil', netDebtEbitda: 0.4, fcfGrowing: true, evEbit: 23 },
-      fisher: fisher(4, 4, 5, 5, 5, 4),
-      forecast: { revenue: 170000, growth: 6, margin: 16.5, targetPE: 25, discount: 10 },
-    },
-  },
-  {
-    label: 'Evolution – tillväxtbolag',
-    data: {
-      name: 'Evolution', ticker: 'EVO', price: 750, shares: 205,
-      graham: { pe3: 17, pb: 5, eps: 55, bvps: 150, currentRatio: 2.3, profit10y: true, dividends: false },
-      buffett: { roe5: 30, opMargin: 60, marginTrend: 'fallande', netDebtEbitda: -0.5, fcfGrowing: true, evEbit: 12 },
-      fisher: fisher(4, 4, 3, 5, 2, 3),
-      forecast: { revenue: 24000, growth: 8, margin: 48, targetPE: 15, discount: 10 },
-    },
-  },
-];
+// Analysmotorn: alla regler för Graham, Buffett och Fisher.
+// Kursberoende nyckeltal räknas här från live-kursen, så köplägena följer marknaden.
 
 export const num = (v) => {
   if (v === '' || v === null || v === undefined) return null;
   const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/\s/g, '').replace(',', '.'));
   return Number.isFinite(n) ? n : null;
 };
+const N = (v) => num(v);
 
-// Status: 'pass' | 'warn' | 'fail' | 'none'. Gul zon = inom 20 % av gränsen.
-export const below = (v, limit) => {
-  const n = num(v);
-  if (n === null) return 'none';
-  if (n < limit) return 'pass';
-  return n < limit * 1.2 ? 'warn' : 'fail';
-};
-export const above = (v, limit) => {
-  const n = num(v);
-  if (n === null) return 'none';
-  if (n > limit) return 'pass';
-  return n > limit * 0.8 ? 'warn' : 'fail';
-};
-export const bool = (b) => (b ? 'pass' : 'fail');
-
+// Status: 'pass' | 'warn' | 'fail' | 'none' (none = saknas, räknas inte)
+export const below = (v, limit, slack = 1.2) => { const n = N(v); if (n === null) return 'none'; return n < limit ? 'pass' : n < limit * slack ? 'warn' : 'fail'; };
+export const above = (v, limit, slack = 0.8) => { const n = N(v); if (n === null) return 'none'; return n > limit ? 'pass' : n > limit * slack ? 'warn' : 'fail'; };
+const yes = (b) => (b ? 'pass' : 'fail');
 const clamp = (x) => Math.max(0, Math.min(100, x));
-// Linjär poäng 0–100: bra = 100, dålig = 0 (fungerar åt båda hållen)
-const lin = (v, good, bad) => {
-  const n = num(v);
-  if (n === null) return null;
-  return clamp(((n - bad) / (good - bad)) * 100);
-};
-const avg = (arr) => {
-  const a = arr.filter((x) => x !== null && x !== undefined);
-  return a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0;
-};
-
-export function grahamCalc(d) {
-  const g = d.graham;
-  const pe = num(g.pe3), pb = num(g.pb), eps = num(g.eps), bvps = num(g.bvps), price = num(d.price);
-  const multiple = pe !== null && pb !== null ? pe * pb : null;
-  const gNumber = eps > 0 && bvps > 0 ? Math.sqrt(22.5 * eps * bvps) : null;
-  const safety = gNumber && price ? (gNumber - price) / gNumber : null;
-  const rows = [
-    { key: 'pe', label: 'P/E på snittvinst (ca 3 år)', rule: '< 15', status: below(g.pe3, 15) },
-    { key: 'pb', label: 'P/B-tal', rule: '< 1,5', status: below(g.pb, 1.5) },
-    { key: 'mult', label: 'Graham-multipel (P/E × P/B)', rule: '< 22,5', status: below(multiple, 22.5) },
-    { key: 'safety', label: 'Säkerhetsmarginal mot Graham-talet', rule: '> 0 %', status: safety === null ? 'none' : safety > 0.25 ? 'pass' : safety > 0 ? 'warn' : 'fail' },
-    { key: 'cr', label: 'Balanslikviditet', rule: '> 2,0', status: above(g.currentRatio, 2) },
-    { key: 'p10', label: 'Positiv vinst alla redovisade år', rule: 'Ja', status: bool(g.profit10y) },
-    { key: 'div', label: 'Utdelning minst 10 år i rad', rule: 'Ja', status: bool(g.dividends) },
-  ];
-  return { multiple, gNumber, safety, rows, pct: pctPass(rows) };
-}
-
-export function buffettCalc(d) {
-  const b = d.buffett;
-  let marginStatus = above(b.opMargin, 15);
-  if (marginStatus === 'pass' && b.marginTrend === 'fallande') marginStatus = 'warn';
-  const rows = [
-    { key: 'roe', label: 'ROE (5 års snitt)', rule: '> 15 %', status: above(b.roe5, 15) },
-    { key: 'om', label: 'Rörelsemarginal, stabil eller stigande', rule: '> 15 %', status: marginStatus },
-    { key: 'nd', label: 'Nettoskuld / EBITDA', rule: '< 2,0x', status: below(b.netDebtEbitda, 2) },
-    { key: 'fcf', label: 'Positivt och växande fritt kassaflöde (5 år)', rule: 'Ja', status: bool(b.fcfGrowing) },
-    { key: 'ev', label: 'EV/EBIT', rule: '< 15', status: below(b.evEbit, 15) },
-  ];
-  return { rows, pct: pctPass(rows) };
-}
-
-export function fisherCalc(d) {
-  const blocks = FISHER_BLOCKS.map((b) => {
-    const s = d.fisher[b.key].scores;
-    return { key: b.key, title: b.title, avg: avg(s) };
-  });
-  const all = FISHER_BLOCKS.flatMap((b) => d.fisher[b.key].scores);
-  const pct = ((avg(all) - 1) / 4) * 100;
-  return { blocks, pct };
-}
+const lin = (v, good, bad) => { const n = N(v); return n === null ? null : clamp(((n - bad) / (good - bad)) * 100); };
+const avg = (arr) => { const a = arr.filter((x) => x !== null && x !== undefined && Number.isFinite(x)); return a.length ? a.reduce((s, x) => s + x, 0) / a.length : null; };
+const f1 = (x, d = 1) => fmt(N(x), d);
+const msek = (x) => (N(x) === null ? '–' : `${fmt(N(x), 0)} MSEK`);
+const pct = (x, d = 1) => (N(x) === null ? '–' : `${fmt(N(x), d)} %`);
 
 function pctPass(rows) {
   const valid = rows.filter((r) => r.status !== 'none');
   if (!valid.length) return 0;
-  const pts = valid.reduce((s, r) => s + (r.status === 'pass' ? 1 : r.status === 'warn' ? 0.5 : 0), 0);
-  return (pts / rows.length) * 100;
+  return (valid.reduce((s, r) => s + (r.status === 'pass' ? 1 : r.status === 'warn' ? 0.5 : 0), 0) / valid.length) * 100;
+}
+
+// Kursberoende värden från live-kursen
+export function live(d) {
+  const m = d.m || {}, price = N(d.price), sh = N(d.shares);
+  const mcapMsek = price && sh ? price * sh : null; // kurs × miljoner aktier = MSEK
+  const pe3 = price && m.eps3 > 0 ? price / m.eps3 : null;
+  const pe = price && m.eps > 0 ? price / m.eps : null;
+  const pb = price && m.bvps > 0 ? price / m.bvps : null;
+  const ev = mcapMsek !== null ? mcapMsek + (N(m.netDebtMsek) ?? 0) : null;
+  const evEbit = ev !== null && m.ebitMsek > 0 ? ev / m.ebitMsek : null;
+  const oeYield = mcapMsek && N(m.oeMsek) !== null ? (m.oeMsek / mcapMsek) * 100 : null;
+  return { price, mcapMsek, pe3, pe, pb, evEbit, oeYield };
+}
+
+export function grahamCalc(d) {
+  const m = d.m || {}, L = live(d);
+  const mult = L.pe3 !== null && L.pb !== null ? L.pe3 * L.pb : null;
+  const gNumber = m.eps > 0 && m.bvps > 0 ? Math.sqrt(22.5 * m.eps * m.bvps) : null;
+  const safety = gNumber && L.price ? (gNumber - L.price) / gNumber : null;
+  let debt = 'none';
+  if (N(m.ltDebtMsek) !== null && N(m.netCurrentAssetsMsek) !== null) {
+    debt = m.ltDebtMsek <= m.netCurrentAssetsMsek ? 'pass' : m.netCurrentAssetsMsek > 0 && m.ltDebtMsek <= m.netCurrentAssetsMsek * 1.25 ? 'warn' : 'fail';
+  }
+  const div = N(m.divYears) === null ? 'none' : m.divYears >= 20 ? 'pass' : m.divYears >= 10 ? 'warn' : 'fail';
+  const growth = m.epsYears >= 3 ? (N(m.epsGrowth) === null ? 'fail' : m.epsGrowth >= 33 ? 'pass' : m.epsGrowth >= 15 ? 'warn' : 'fail') : 'none';
+  const rows = [
+    { key: 'size', label: '1. Storlek – omsättning (12 mån)', value: msek(m.revenueMsek), rule: 'minst 2 000 MSEK', status: above(m.revenueMsek, 2000) },
+    { key: 'cr', label: '2. Balanslikviditet', value: f1(m.currentRatio, 2), rule: 'minst 2,0', status: above(m.currentRatio, 2), note: 'Omsättningstillgångar / kortfristiga skulder. Saknas ofta för banker.' },
+    { key: 'debt', label: '3. Långfristiga skulder mot nettoomsättningstillgångar', value: `${msek(m.ltDebtMsek)} / ${msek(m.netCurrentAssetsMsek)}`, rule: 'skulder ≤ nettoomsättningstillgångar', status: debt },
+    { key: 'profit', label: '4. Vinst varje år', value: m.profitYears ? `${m.profitAll ? 'Ja' : 'Nej'}, ${m.profitYears} år` : '–', rule: 'vinst alla år (Graham: 10 år)', status: m.profitYears ? yes(m.profitAll) : 'none', note: m.profitYears && m.profitYears < 10 ? `Gratisdatan räcker till ${m.profitYears} år.` : '' },
+    { key: 'div', label: '5. Obruten utdelning', value: N(m.divYears) === null ? '–' : `${m.divYears} år i rad`, rule: 'minst 20 år (10+ = nära)', status: div },
+    { key: 'growth', label: '6. Vinsttillväxt per aktie', value: pct(m.epsGrowth, 0), rule: 'minst +33 % (Graham: på 10 år)', status: growth, note: m.epsYears ? `Mätt på ${m.epsYears} års data.` : '' },
+    { key: 'pe', label: '7a. P/E på snittvinst (ca 3 år)', value: f1(L.pe3), rule: 'högst 15', status: below(L.pe3, 15) },
+    { key: 'pb', label: '7b. P/B', value: f1(L.pb, 2), rule: 'högst 1,5', status: below(L.pb, 1.5) },
+    { key: 'mult', label: '7c. P/E × P/B', value: f1(mult), rule: 'högst 22,5', status: below(mult, 22.5) },
+  ];
+  return { rows, pct: pctPass(rows), gNumber, safety, mult, L };
+}
+
+export function buffettCalc(d, fc) {
+  const m = d.m || {}, L = live(d);
+  const roe = N(m.roeAvg) === null ? 'none' : m.roeAvg > 15 && m.roeStable ? 'pass' : m.roeAvg > 12 ? 'warn' : 'fail';
+  const nd = N(m.ndEbitda), de = N(m.debtEquity);
+  let debt = 'none';
+  if (nd !== null || de !== null) {
+    const ok = [nd === null ? null : nd < 2, de === null ? null : de < 0.5].filter((x) => x !== null);
+    const good = ok.filter(Boolean).length;
+    debt = good === ok.length ? 'pass' : good > 0 ? 'warn' : 'fail';
+  }
+  let margin = above(m.opMargin, 15);
+  if (margin === 'pass' && m.marginTrend === 'fallande') margin = 'warn';
+  const dil = N(m.dilution) === null ? 'none' : m.dilution <= 2 ? 'pass' : m.dilution <= 5 ? 'warn' : 'fail';
+  let price = 'none';
+  if (L.evEbit !== null || L.oeYield !== null) {
+    price = (L.evEbit !== null && L.evEbit > 0 && L.evEbit < 15) || (L.oeYield !== null && L.oeYield > 6) ? 'pass'
+      : (L.evEbit !== null && L.evEbit > 0 && L.evEbit < 18) || (L.oeYield !== null && L.oeYield > 5) ? 'warn' : 'fail';
+  }
+  const rows = [
+    { key: 'roe', label: '1. Avkastning på eget kapital (snitt)', value: pct(m.roeAvg), rule: 'över 15 % och stabil', status: roe, note: m.roeYears ? `${m.roeYears} mätpunkter, ${m.roeStable ? 'aldrig under 10 %' : 'ojämn'}.` : '' },
+    { key: 'rotc', label: '2. Avkastning på materiellt kapital', value: pct(m.rotc), rule: 'över 20 %', status: above(m.rotc, 20), note: 'Rörelseresultat / (eget kapital + skulder − goodwill och immateriella tillgångar).' },
+    { key: 'debt', label: '3. Låg skuld', value: `${f1(nd, 2)}x / ${f1(de, 2)}`, rule: 'nettoskuld/EBITDA < 2,0 och skuldsättningsgrad < 0,5', status: debt },
+    { key: 'oe', label: '4. Ägarresultat positivt och växande', value: m.oeYears >= 2 ? `${m.oeGrowing ? 'Ja' : 'Nej'} (${msek(m.oeMsek)} senaste 12 mån)` : '–', rule: 'Ja', status: m.oeYears >= 2 ? yes(m.oeGrowing) : 'none', note: 'Nettovinst + avskrivningar − investeringar.' },
+    { key: 'fcf', label: '5. Fritt kassaflöde positivt alla år', value: m.fcfYears >= 2 ? `${m.fcfPositive ? 'Ja' : 'Nej'}, ${m.fcfYears} år` : '–', rule: 'Ja', status: m.fcfYears >= 2 ? yes(m.fcfPositive) : 'none' },
+    { key: 'margin', label: '6. Rörelsemarginal', value: `${pct(m.opMargin)}${m.marginTrend ? `, ${m.marginTrend}` : ''}`, rule: 'över 15 %, stabil eller stigande', status: margin },
+    { key: 'dil', label: '7. Egenfinansierad tillväxt – ändring i antal aktier', value: pct(m.dilution), rule: 'högst +2 %', status: dil },
+    { key: 'price', label: '8. Vettigt pris', value: `EV/EBIT ${f1(L.evEbit)} · ägarresultat ${pct(L.oeYield)}`, rule: 'EV/EBIT < 15 eller ägarresultatsavkastning > 6 %', status: price },
+  ];
+  return { rows, pct: pctPass(rows), L };
+}
+
+export const FISHER_POINTS = [
+  { key: 'P1', q: 'Marknad för flera års stark försäljningstillväxt' },
+  { key: 'P2', q: 'Nya produkter när nuvarande tillväxt mattas' },
+  { key: 'P3', q: 'Effektiv forskning och utveckling' },
+  { key: 'P4', q: 'Säljorganisation bättre än konkurrenternas' },
+  { key: 'P5', q: 'Sunda vinstmarginaler' },
+  { key: 'P6', q: 'Ledningen förbättrar marginalerna' },
+  { key: 'P7', q: 'Goda relationer med de anställda' },
+  { key: 'P8', q: 'Goda relationer inom ledningen' },
+  { key: 'P9', q: 'Kompetent ledning på djupet' },
+  { key: 'P10', q: 'God kostnadskontroll och redovisning' },
+  { key: 'P11', q: 'Fördelar mot konkurrenterna i branschen' },
+  { key: 'P12', q: 'Långsiktigt fokus på vinst' },
+  { key: 'P13', q: 'Tillväxt utan stor utspädning' },
+  { key: 'P14', q: 'Öppen ledning även vid motgångar' },
+  { key: 'P15', q: 'Hederlig och etisk ledning' },
+];
+const band = (v, steps) => { const n = N(v); if (n === null) return null; for (const [lim, p] of steps) if (n >= lim) return p; return 1; };
+const bandLow = (v, steps) => { const n = N(v); if (n === null) return null; for (const [lim, p] of steps) if (n <= lim) return p; return 1; };
+
+export function fisherCalc(d) {
+  const m = d.m || {}, ai = d.ai || null;
+  const q = {};
+  q.P1 = { score: band(m.revCagr, [[10, 5], [7, 4], [4, 3], [0, 2]]), why: `Omsättningen växer ${pct(m.revCagr)} per år (${m.revYears || 0} år).` };
+  let p2 = null;
+  if (N(m.revRecent) !== null) p2 = m.revRecent >= 10 ? 5 : m.revRecent > 0 && (N(m.revCagr) === null || m.revRecent >= m.revCagr - 2) ? 4 : m.revRecent > 0 ? 3 : m.revRecent > -5 ? 2 : 1;
+  q.P2 = { score: p2, why: `Senaste årets tillväxt ${pct(m.revRecent)} mot snittet ${pct(m.revCagr)}.` };
+  q.P3 = { score: N(m.rdShare) === null ? null : m.rdShare >= 5 && m.opMargin >= 15 ? 5 : m.rdShare >= 3 && m.opMargin >= 10 ? 4 : m.rdShare >= 1 ? 3 : 2, why: N(m.rdShare) === null ? 'Bolaget redovisar inte FoU separat.' : `FoU är ${pct(m.rdShare)} av omsättningen, rörelsemarginal ${pct(m.opMargin)}.` };
+  const diff = N(m.opMargin) !== null && N(m.sectorMargin) !== null ? m.opMargin - m.sectorMargin : null;
+  q.P5 = { score: diff !== null ? band(diff, [[5, 5], [1, 4], [-2, 3], [-6, 2]]) : band(m.opMargin, [[20, 5], [15, 4], [10, 3], [5, 2]]), why: diff !== null ? `Rörelsemarginal ${pct(m.opMargin)} mot branschens ${pct(m.sectorMargin)}.` : `Rörelsemarginal ${pct(m.opMargin)}.` };
+  q.P6 = { score: m.marginTrend ? { stigande: 5, stabil: 4, fallande: 2 }[m.marginTrend] : null, why: `Rörelsemarginalen är ${m.marginTrend || 'okänd'} (${pct(m.opMarginFirst)} → ${pct(m.opMargin)}).` };
+  q.P10 = { score: bandLow(m.grossStd, [[1, 5], [2, 4], [4, 3], [7, 2]]), why: N(m.grossStd) === null ? 'Bruttomarginal redovisas inte.' : `Bruttomarginalen varierar ±${f1(m.grossStd)} procentenheter mellan åren.` };
+  q.P12 = { score: band(m.investKept, [[0.9, 5], [0.8, 4], [0.65, 3], [0.5, 2]]), why: N(m.investKept) === null ? 'För lite data om investeringar.' : `Sämsta årets investeringar (inkl. FoU) var ${fmt(m.investKept * 100, 0)} % av snittet.` };
+  q.P13 = { score: bandLow(m.dilution, [[0.5, 5], [2, 4], [5, 3], [10, 2]]), why: `Antalet aktier har ändrats ${pct(m.dilution)}.` };
+  for (const k of ['P4', 'P7', 'P8', 'P9', 'P11', 'P14', 'P15']) {
+    q[k] = ai && ai[k] ? { score: ai[k].score, why: ai[k].why, ai: true } : { score: null, why: 'AI-bedömning saknas än.', ai: true };
+  }
+  const rows = FISHER_POINTS.map((p) => ({ ...p, ...q[p.key] }));
+  const scored = rows.filter((r) => r.score !== null && r.score !== undefined);
+  const pctV = scored.length ? (scored.reduce((s, r) => s + (r.score - 1), 0) / (scored.length * 4)) * 100 : 0;
+  return { rows, pct: pctV, scored: scored.length, aiCount: rows.filter((r) => r.ai && r.score !== null).length, summary: ai?.summary || '' };
 }
 
 export function forecastCalc(d) {
-  const f = d.forecast;
-  const rev = num(f.revenue), g = num(f.growth) ?? 0, m = num(f.margin), tpe = num(f.targetPE);
-  const r = (num(f.discount) ?? 10) / 100, shares = num(d.shares), price = num(d.price), eps0 = num(d.graham.eps);
-  if (rev === null || m === null || !shares) return { ready: false, years: [] };
+  const f = d.forecast || {}, m = d.m || {};
+  const rev = N(f.revenue), g = N(f.growth) ?? 0, mg = N(f.margin), tpe = N(f.targetPE);
+  const r = (N(f.discount) ?? 10) / 100, shares = N(d.shares), price = N(d.price), eps0 = N(m.eps);
+  if (rev === null || mg === null || !shares) return { ready: false, years: [], upside: null, fair: null };
   const years = [1, 2, 3, 4, 5].map((t) => {
     const revenue = rev * Math.pow(1 + g / 100, t);
-    const profit = revenue * (m / 100);
+    const profit = revenue * (mg / 100);
     return { year: `År ${t}`, revenue: Math.round(revenue), profit: Math.round(profit), eps: profit / shares };
   });
   const pe0 = price && eps0 > 0 ? price / eps0 : null;
@@ -180,19 +157,19 @@ export function forecastCalc(d) {
 }
 
 export function analyze(d) {
-  const gr = grahamCalc(d), bu = buffettCalc(d), fi = fisherCalc(d), fc = forecastCalc(d);
-  const g = d.graham, b = d.buffett;
-  const fb = Object.fromEntries(fi.blocks.map((x) => [x.key, ((x.avg - 1) / 4) * 100]));
+  const fc = forecastCalc(d);
+  const gr = grahamCalc(d), bu = buffettCalc(d, fc), fi = fisherCalc(d);
+  const m = d.m || {};
+  const sc = (k) => { const r = fi.rows.find((x) => x.key === k); return r && r.score ? (r.score - 1) * 25 : null; };
   const radar = [
-    { axis: 'Djupvärde', short: 'Värde', v: avg([lin(g.pe3, 8, 30), lin(g.pb, 1, 6), gr.safety === null ? null : lin(gr.safety * 100, 40, -60)]) },
-    { axis: 'Finansiell trygghet', short: 'Trygghet', v: avg([lin(g.currentRatio, 2.5, 0.8), lin(b.netDebtEbitda, 0, 4)]) },
-    { axis: 'Lönsamhet', short: 'Lönsamhet', v: avg([lin(b.roe5, 25, 5), lin(b.opMargin, 25, 3)]) },
-    { axis: 'Kassaflöde', short: 'Kassaflöde', v: (b.fcfGrowing ? 60 : 0) + (g.dividends ? 20 : 0) + (g.profit10y ? 20 : 0) },
-    { axis: 'Tillväxtpotential', short: 'Tillväxt', v: avg([fb.growth, lin(d.forecast.growth, 15, 0)]) },
-    { axis: 'Ledningskvalitet', short: 'Ledning', v: fb.mgmt },
-  ].map((x) => ({ ...x, v: Math.round(x.v) }));
-  const total = (gr.pct + bu.pct + fi.pct) / 3;
-  return { gr, bu, fi, fc, radar, total };
+    { axis: 'Djupvärde', short: 'Värde', v: avg([lin(gr.L.pe3, 8, 30), lin(gr.L.pb, 1, 6), gr.safety === null ? null : lin(gr.safety * 100, 40, -60)]) },
+    { axis: 'Finansiell trygghet', short: 'Trygghet', v: avg([lin(m.currentRatio, 2.5, 0.8), lin(m.ndEbitda, 0, 4), lin(m.debtEquity, 0, 1.5)]) },
+    { axis: 'Lönsamhet', short: 'Lönsamhet', v: avg([lin(m.roeAvg, 25, 5), lin(m.rotc, 30, 5), lin(m.opMargin, 25, 3)]) },
+    { axis: 'Kassaflöde', short: 'Kassaflöde', v: (m.fcfPositive ? 40 : 0) + (m.oeGrowing ? 40 : 0) + (m.profitAll ? 20 : 0) },
+    { axis: 'Tillväxtpotential', short: 'Tillväxt', v: avg([sc('P1'), sc('P2'), sc('P3'), lin(d.forecast?.growth, 15, 0)]) },
+    { axis: 'Ledningskvalitet', short: 'Ledning', v: avg([sc('P8'), sc('P9'), sc('P14'), sc('P15'), sc('P12'), sc('P13')]) },
+  ].map((x) => ({ ...x, v: Math.round(x.v ?? 0) }));
+  return { gr, bu, fi, fc, radar, total: (gr.pct + bu.pct + fi.pct) / 3 };
 }
 
 export function conclusion(d, a) {
@@ -220,7 +197,7 @@ export function conclusion(d, a) {
     else if (fc.upside > -0.15) parts.push(`Framtidsprognosen ger en motiverad kurs på ${kr(fc.fair)}, nära dagens kurs. Förväntningarna verkar rimligt inprisade.`);
     else parts.push(`Framtidsprognosen ger bara ${kr(fc.fair)} per aktie, ${pctTxt(-fc.upside)} under dagens kurs. Marknaden prisar redan in högre tillväxt än bolagets historik pekar på – risk för besvikelse.`);
   } else {
-    parts.push('Fyll i fliken Framtidsprognos för att se om tillväxtförväntningarna redan är inprisade.');
+    parts.push('Det finns för lite data för en framtidsprognos.');
   }
   return parts.join(' ');
 }

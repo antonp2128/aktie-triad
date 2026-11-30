@@ -9,7 +9,7 @@ import {
   XCircle, Circle, Star, ArrowLeft, ArrowUpDown, Info, Search, Trophy, RefreshCw, Target, Eye, X,
 } from 'lucide-react';
 import {
-  FISHER_BLOCKS, INVESTORS, analyze, conclusion, bestFit, scores, verdict, num, fmt, kr, pctTxt,
+  INVESTORS, analyze, conclusion, bestFit, scores, verdict, num, fmt, kr, pctTxt,
 } from './data.js';
 
 const LS_FAV = 'triad.favs.v1';
@@ -127,104 +127,83 @@ const toneFor = (pct) => (pct >= 70 ? 'pass' : pct >= 40 ? 'warn' : 'fail');
 
 /* ---------- Flikar ---------- */
 
-function GrahamTab({ d, set, a }) {
-  const g = d.graham;
-  const up = (k) => (v) => set((x) => { x.graham[k] = v; });
-  const r = Object.fromEntries(a.gr.rows.map((x) => [x.key, x.status]));
+function CriteriaList({ rows }) {
+  return (
+    <ul className="divide-y divide-line">
+      {rows.map((r) => (
+        <li key={r.key} className="grid gap-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
+          <div>
+            <div className="text-sm font-medium">{r.label}</div>
+            <div className="text-xs text-muted">Krav: {r.rule}{r.note ? ` · ${r.note}` : ''}</div>
+          </div>
+          <div className="flex items-center gap-3 sm:justify-end">
+            <span className="text-sm font-semibold tabular-nums">{r.value}</span>
+            <Pill status={r.status} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function GrahamTab({ d, a }) {
   const s = a.gr.safety;
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-      <Card title="Djupvärde & säkerhetsmarginal" icon={Landmark}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <NumInput id="g-pe" label="P/E på snittvinst (ca 3 år)" value={g.pe3} onChange={up('pe3')} status={r.pe} hint="Grahams regel: snittvinst flera år, under 15" />
-          <NumInput id="g-pb" label="P/B-tal (pris / eget kapital)" value={g.pb} onChange={up('pb')} status={r.pb} hint="Godkänt under 1,5" />
-          <NumInput id="g-eps" label="Vinst per aktie (12 mån)" value={g.eps} onChange={up('eps')} suffix="kr" />
-          <NumInput id="g-bvps" label="Eget kapital per aktie (senaste rapport)" value={g.bvps} onChange={up('bvps')} suffix="kr" />
-          <NumInput id="g-cr" label="Balanslikviditet (current ratio)" value={g.currentRatio} onChange={up('currentRatio')} status={r.cr} hint="Godkänt över 2,0" />
-        </div>
-        <div className="mt-5 grid gap-3">
-          <Toggle id="g-p10" label={`Positiv vinst alla redovisade år${d.years ? ` (${d.years} års data)` : ''}`} checked={g.profit10y} onChange={up('profit10y')} />
-          <Toggle id="g-div" label={`Utdelning minst 10 år i rad${d.divYears !== undefined ? ` (just nu ${d.divYears} år)` : ''}`} checked={g.dividends} onChange={up('dividends')} />
-        </div>
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <Card title="Grahams 7 kriterier för den försiktiga investeraren" icon={Landmark} aside={<span className="text-sm font-semibold tabular-nums">{fmt(a.gr.pct, 0)} % uppfyllt</span>}>
+        <CriteriaList rows={a.gr.rows} />
       </Card>
-      <div className="grid grid-cols-1 content-start gap-5">
-        <Card title="Grahams beräkningar">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-            <Stat label="Graham-multipel (P/E × P/B)" value={fmt(a.gr.multiple, 1)} tone={r.mult === 'pass' ? 'pass' : r.mult === 'none' ? 'ink' : r.mult} note="Godkänt under 22,5" />
-            <Stat label="Graham-talet (inneboende värde)" value={kr(a.gr.gNumber)} tone="primary" note="√(22,5 × EPS × BVPS)" />
-            <Stat label="Aktuell kurs" value={kr(num(d.price))} />
-            <Stat label="Säkerhetsmarginal" value={s === null ? '–' : `${s > 0 ? '+' : ''}${pctTxt(s)}`} tone={s === null ? 'ink' : s > 0.25 ? 'pass' : s > 0 ? 'warn' : 'fail'} note={s === null ? 'Kräver positiv EPS, BVPS och kurs' : s > 0 ? 'Kursen ligger under Graham-talet' : 'Kursen ligger över Graham-talet'} />
-          </div>
-        </Card>
-        <Card title="Grahams krav" aside={<span className="text-sm font-semibold tabular-nums">{fmt(a.gr.pct, 0)} % uppfyllt</span>}>
-          <Checklist rows={a.gr.rows} />
-        </Card>
+      <div className="grid grid-cols-1 content-start gap-3">
+        <Stat label="Graham-talet (inneboende värde)" value={kr(a.gr.gNumber)} tone="primary" note="√(22,5 × vinst per aktie × eget kapital per aktie)" />
+        <Stat label="Aktuell kurs" value={kr(num(d.price))} />
+        <Stat label="Säkerhetsmarginal" value={s === null ? '–' : `${s > 0 ? '+' : ''}${pctTxt(s)}`} tone={s === null ? 'ink' : s > 0.25 ? 'pass' : s > 0 ? 'warn' : 'fail'} note={s === null ? 'Kräver positiv vinst och eget kapital' : s > 0 ? 'Kursen ligger under Graham-talet' : 'Kursen ligger över Graham-talet'} />
+        <p className="rounded-xl bg-bg p-3 text-sm text-muted">Graham säger köp när minst 70 % av kriterierna är uppfyllda och kursen ligger under Graham-talet. Kriterier där data saknas räknas inte.</p>
       </div>
     </div>
   );
 }
 
-function BuffettTab({ d, set, a }) {
-  const b = d.buffett;
-  const up = (k) => (v) => set((x) => { x.buffett[k] = v; });
-  const r = Object.fromEntries(a.bu.rows.map((x) => [x.key, x.status]));
+function BuffettTab({ a }) {
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-      <Card title="Kvalitet & vallgrav (moat)" icon={ShieldCheck}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <NumInput id="b-roe" label="ROE (5 års snitt)" value={b.roe5} onChange={up('roe5')} suffix="%" status={r.roe} hint="Godkänt över 15 %" />
-          <NumInput id="b-om" label="Rörelsemarginal" value={b.opMargin} onChange={up('opMargin')} suffix="%" status={r.om} hint="Över 15 % och stabil/stigande" />
-          <div className="flex flex-col gap-1.5">
-            <span className="sr-only">Marginalens trend</span><span className="-mb-1 text-sm font-medium">Marginalens trend</span>
-            <div className="rounded-xl border border-line bg-bg p-3.5 text-xl font-semibold capitalize">{b.marginTrend}</div>
-          </div>
-          <NumInput id="b-nd" label="Nettoskuld / EBITDA" value={b.netDebtEbitda} onChange={up('netDebtEbitda')} suffix="x" status={r.nd} hint="Godkänt under 2,0x. Nettokassa = negativt tal" />
-          <NumInput id="b-ev" label="Värdering (EV/EBIT)" value={b.evEbit} onChange={up('evEbit')} status={r.ev} hint="Godkänt under 15 – rimligt pris på kvalitet" />
-        </div>
-        <div className="mt-5">
-          <Toggle id="b-fcf" label="Fritt kassaflöde positivt och växande senaste 5 åren" checked={b.fcfGrowing} onChange={up('fcfGrowing')} />
-        </div>
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <Card title="Buffetts kvalitetskrav" icon={ShieldCheck} aside={<span className="text-sm font-semibold tabular-nums">{fmt(a.bu.pct, 0)} % uppfyllt</span>}>
+        <CriteriaList rows={a.bu.rows} />
       </Card>
-      <Card title="Buffetts krav" aside={<span className="text-sm font-semibold tabular-nums">{fmt(a.bu.pct, 0)} % uppfyllt</span>} className="content-start self-start">
-        <Checklist rows={a.bu.rows} />
-        <p className="mt-4 flex gap-2 rounded-xl bg-bg p-3 text-sm text-muted"><Info size={16} className="mt-0.5 shrink-0" />Gult betyder att värdet ligger inom 20 % från gränsen, eller att marginalen är hög men fallande.</p>
-      </Card>
+      <div className="grid grid-cols-1 content-start gap-3">
+        <Stat label="EV/EBIT (live)" value={fmt(a.bu.L.evEbit, 1)} note="Företagsvärde / rörelseresultat 12 mån" />
+        <Stat label="Ägarresultatsavkastning (live)" value={a.bu.L.oeYield === null ? '–' : `${fmt(a.bu.L.oeYield, 1)} %`} note="Ägarresultat / börsvärde" />
+        <p className="rounded-xl bg-bg p-3 text-sm text-muted">Buffett köper bolag som tjänar bra på kapitalet, har låg skuld och ärlig ledning – till ett vettigt pris. Appen säger köp vid minst 80 % uppfyllt och pris högst 10 % över motiverat värde.</p>
+      </div>
     </div>
   );
 }
 
-function FisherTab({ d, set, a }) {
+function FisherTab({ a }) {
+  const fi = a.fi;
   return (
     <div className="grid grid-cols-1 gap-5">
-      <div className="grid gap-5 lg:grid-cols-3">
-        {FISHER_BLOCKS.map((blk) => {
-          const st = d.fisher[blk.key];
-          const avgB = a.fi.blocks.find((x) => x.key === blk.key).avg;
-          return (
-            <Card key={blk.key} title={blk.title} icon={Sprout} aside={<span className={`text-sm font-semibold tabular-nums text-${toneFor(((avgB - 1) / 4) * 100)}`}>{fmt(avgB, 1)} / 5</span>}>
-              <div className="grid grid-cols-1 gap-5">
-                {blk.questions.map((q, i) => (
-                  <div key={i}>
-                    <p className="text-sm">{q}</p>
-                    <div className="mt-2 flex items-center gap-3">
-                      <div className="flex flex-1 gap-1.5" aria-label={`${st.scores[i]} av 5`}>{[1, 2, 3, 4, 5].map((k) => <span key={k} className={`h-2.5 flex-1 rounded-full ${k <= st.scores[i] ? 'bg-primary' : 'bg-line'}`} />)}</div>
-                      <span className="w-6 text-right text-lg font-semibold tabular-nums">{st.scores[i]}</span>
-                    </div>
-                    <div className="flex justify-between text-xs text-muted"><span>Svagt</span><span>Utmärkt</span></div>
-                  </div>
-                ))}
-                <div>
-                  <p className="text-sm font-medium">Underlag</p>
-                  <p className="mt-1 rounded-xl bg-bg p-3 text-sm text-muted">{st.note}</p>
+      <Card title="Fishers 15 punkter" icon={Sprout} aside={<span className="text-sm font-semibold tabular-nums">{fmt(fi.pct, 0)} % av maxpoäng · {fi.scored} av 15 bedömda</span>}>
+        <ul className="divide-y divide-line">
+          {fi.rows.map((r) => (
+            <li key={r.key} className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_200px] sm:items-center sm:gap-6">
+              <div>
+                <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                  <span className="text-muted tabular-nums">{r.key}</span>{r.q}
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${r.ai ? 'bg-primary/10 text-primary' : 'bg-line/70 text-muted'}`}>{r.ai ? 'AI-bedömning' : 'Siffror'}</span>
                 </div>
+                <div className="mt-0.5 text-xs text-muted">{r.why}</div>
               </div>
-            </Card>
-          );
-        })}
-      </div>
-      <Card>
-        <ScoreBar label="Fishers samlade bedömning" pct={a.fi.pct} />
-        <p className="mt-3 text-sm text-muted">Fisher var en kvalitativ investerare. Poängen här är räknad ur siffror: tillväxt, FoU-andel, marginaltrend, utspädning, vinst- och utdelningshistorik och ROE. Ledningens integritet och säljkraft går inte att mäta automatiskt – det är där din egen research ("scuttlebutt") gör skillnad.</p>
+              <div className="flex items-center gap-3">
+                <div className="flex flex-1 gap-1" aria-label={r.score ? `${r.score} av 5` : 'Ej bedömd'}>
+                  {[1, 2, 3, 4, 5].map((k) => <span key={k} className={`h-2.5 flex-1 rounded-full ${r.score && k <= r.score ? (r.score >= 4 ? 'bg-pass' : r.score === 3 ? 'bg-warn' : 'bg-fail') : 'bg-line'}`} />)}
+                </div>
+                <span className="w-9 text-right text-sm font-semibold tabular-nums">{r.score ? `${r.score}/5` : '–'}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+        {fi.summary && <p className="mt-4 rounded-xl bg-primary/5 p-3 text-sm"><b>AI-sammanfattning:</b> {fi.summary}</p>}
+        <p className="mt-4 text-sm text-muted">{fi.aiCount === 0 ? 'Punkterna om ledning och personal bedöms av AI när en gratis Gemini-nyckel är kopplad. Tills dess räknas Fisher-poängen på de 8 punkter som går att mäta i siffror.' : 'AI-bedömningarna bygger på vad som är känt om bolaget och uppdateras varje vecka – gör gärna egen research ("scuttlebutt").'} Fisher säger köp vid minst 65 % av maxpoängen och uppsida i 5-årsprognosen.</p>
       </Card>
     </div>
   );
@@ -630,9 +609,9 @@ function CompanyView({ c, rows, tab, setTab, back, open, favs, toggleFav }) {
             </div>
             <p className="mt-1 text-sm text-muted">{c.ticker} · {c.sector || ''} · {c.segment}</p>
             <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums">
-              <span className="text-muted">P/E (12 mån) <b className="font-semibold text-ink">{fmt(c.peTtm, 1)}</b></span>
-              <span className="text-muted">P/B <b className="font-semibold text-ink">{fmt(num(c.graham.pb), 2)}</b></span>
-              <span className="text-muted">Vinst/aktie (12 mån) <b className="font-semibold text-ink">{kr(num(c.graham.eps))}</b></span>
+              <span className="text-muted">P/E (12 mån) <b className="font-semibold text-ink">{fmt(a.gr.L.pe, 1)}</b></span>
+              <span className="text-muted">P/B <b className="font-semibold text-ink">{fmt(a.gr.L.pb, 2)}</b></span>
+              <span className="text-muted">Vinst/aktie (12 mån) <b className="font-semibold text-ink">{kr(num(c.m?.eps))}</b></span>
               {c.reportDate && <span className="text-muted">Senaste rapport {c.reportDate}</span>}
             </p>
           </div>
@@ -725,6 +704,8 @@ function App() {
   const [err, setErr] = useState('');
   const [favs, setFavs] = useState(() => load(LS_FAV, []));
   const [route, setRoute] = useState(parseHash);
+  const [ai, setAi] = useState(null);
+  useEffect(() => { fetch(`./ai.json?t=${new Date().toDateString()}`).then((r) => (r.ok ? r.json() : null)).then(setAi).catch(() => {}); }, []);
 
   useEffect(() => {
     let first = true;
@@ -744,12 +725,13 @@ function App() {
   const go = (ticker, tab) => { location.hash = ticker ? `${ticker}${tab ? `/${tab}` : ''}` : ''; window.scrollTo(0, 0); };
   const toggleFav = (t) => setFavs((f) => (f.includes(t) ? f.filter((x) => x !== t) : [...f, t]));
 
-  const rows = useMemo(() => (data ? data.companies.map((c) => {
+  const companies = useMemo(() => (data ? data.companies.map((c) => ({ ...c, ai: ai?.items?.[c.ticker] || null })) : []), [data, ai]);
+  const rows = useMemo(() => (data ? companies.map((c) => {
     const a = analyze(c);
     return { c, a, s: scores(a), v: verdict(a), fit: bestFit(a) };
-  }) : []), [data]);
+  }) : []), [data, companies]);
 
-  const c = data && route.ticker ? data.companies.find((x) => x.ticker === route.ticker) : null;
+  const c = data && route.ticker ? companies.find((x) => x.ticker === route.ticker) : null;
 
   return (
     <div className="min-h-screen bg-card text-ink">
