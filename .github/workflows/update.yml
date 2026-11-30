@@ -43,6 +43,6 @@ jobs:
         run: |
           git config user.name "aktie-bot"
           git config user.email "aktie-bot@users.noreply.github.com"
-          git add docs/data.json docs/history; git add docs/ai.json docs/ai_status.json 2>/dev/null || true
+          git add docs/data.json docs/history; for f in docs/ai.json docs/ai_status.json; do [ -f "$f" ] && git add "$f"; done; true
           git diff --cached --quiet || git commit -m "Börsdata $(date -u +'%Y-%m-%d %H:%M') UTC"
           git pull --rebase -q && git push
