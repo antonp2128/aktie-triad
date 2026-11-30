@@ -216,9 +216,9 @@ export function conclusion(d, a) {
   }
   const fc = a.fc;
   if (fc.ready && fc.upside !== null) {
-    if (fc.upside > 0.15) parts.push(`Framtidsprognosen ger en motiverad kurs på ${kr(fc.fair)}, en uppsida på ${pctTxt(fc.upside)} mot dagens kurs – förutsatt att tillväxt- och marginalantagandena håller.`);
+    if (fc.upside > 0.15) parts.push(`Framtidsprognosen ger en motiverad kurs på ${kr(fc.fair)}, en uppsida på ${pctTxt(fc.upside)} mot dagens kurs – förutsatt att historisk tillväxt och marginal håller i sig.`);
     else if (fc.upside > -0.15) parts.push(`Framtidsprognosen ger en motiverad kurs på ${kr(fc.fair)}, nära dagens kurs. Förväntningarna verkar rimligt inprisade.`);
-    else parts.push(`Framtidsprognosen ger bara ${kr(fc.fair)} per aktie, ${pctTxt(-fc.upside)} under dagens kurs. Marknaden prisar redan in högre tillväxt än dina antaganden – risk för besvikelse.`);
+    else parts.push(`Framtidsprognosen ger bara ${kr(fc.fair)} per aktie, ${pctTxt(-fc.upside)} under dagens kurs. Marknaden prisar redan in högre tillväxt än bolagets historik pekar på – risk för besvikelse.`);
   } else {
     parts.push('Fyll i fliken Framtidsprognos för att se om tillväxtförväntningarna redan är inprisade.');
   }
