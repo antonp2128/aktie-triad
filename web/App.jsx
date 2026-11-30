@@ -55,7 +55,7 @@ function Pill({ status }) {
 
 function Card({ title, icon: I, children, className = '', aside }) {
   return (
-    <section className={`rounded-2xl border border-line bg-card p-5 sm:p-6 shadow-sm ${className}`}>
+    <section className={`rounded-2xl border border-line bg-card p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,27,45,0.06)] ${className}`}>
       {(title || aside) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           {title && <h3 className="flex items-center gap-2 text-base font-semibold">{I && <I size={18} className="text-primary" />}{title}</h3>}
@@ -609,7 +609,7 @@ function App() {
   const base = data && route.ticker ? data.companies.find((c) => c.ticker === route.ticker) : null;
 
   return (
-    <div className="min-h-screen bg-bg text-ink">
+    <div className="min-h-screen bg-card text-ink">
       <header className="border-b border-line bg-card">
         <div className="mx-auto flex max-w-[1240px] flex-wrap items-end justify-between gap-3 px-4 py-6 sm:px-6">
           <div>
