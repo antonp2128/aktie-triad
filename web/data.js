@@ -66,9 +66,10 @@ export function grahamCalc(d) {
 export function buffettCalc(d, fc) {
   const m = d.m || {}, L = live(d);
   const roe = N(m.roeAvg) === null ? 'none' : m.roeAvg > 15 && m.roeStable ? 'pass' : m.roeAvg > 12 ? 'warn' : 'fail';
+  const fin = /financial/i.test(d.sector || '');
   const nd = N(m.ndEbitda), de = N(m.debtEquity);
   let debt = 'none';
-  if (nd !== null || de !== null) {
+  if (!fin && (nd !== null || de !== null)) {
     const ok = [nd === null ? null : nd < 2, de === null ? null : de < 0.5].filter((x) => x !== null);
     const good = ok.filter(Boolean).length;
     debt = good === ok.length ? 'pass' : good > 0 ? 'warn' : 'fail';
@@ -84,7 +85,7 @@ export function buffettCalc(d, fc) {
   const rows = [
     { key: 'roe', label: '1. Avkastning på eget kapital (snitt)', value: pct(m.roeAvg), rule: 'över 15 % och stabil', status: roe, note: m.roeYears ? `${m.roeYears} mätpunkter, ${m.roeStable ? 'aldrig under 10 %' : 'ojämn'}.` : '' },
     { key: 'rotc', label: '2. Avkastning på materiellt kapital', value: pct(m.rotc), rule: 'över 20 %', status: above(m.rotc, 20), note: 'Rörelseresultat / (eget kapital + skulder − goodwill och immateriella tillgångar).' },
-    { key: 'debt', label: '3. Låg skuld', value: `${f1(nd, 2)}x / ${f1(de, 2)}`, rule: 'nettoskuld/EBITDA < 2,0 och skuldsättningsgrad < 0,5', status: debt },
+    { key: 'debt', label: '3. Låg skuld', value: fin ? '–' : `${f1(nd, 2)}x / ${f1(de, 2)}`, rule: 'nettoskuld/EBITDA < 2,0 och skuldsättningsgrad < 0,5', status: debt, note: fin ? 'Banker och finansbolag lånar som affärsmodell – kravet räknas inte.' : '' },
     { key: 'oe', label: '4. Ägarresultat positivt och växande', value: m.oeYears >= 2 ? `${m.oeGrowing ? 'Ja' : 'Nej'} (${msek(m.oeMsek)} senaste 12 mån)` : '–', rule: 'Ja', status: m.oeYears >= 2 ? yes(m.oeGrowing) : 'none', note: 'Nettovinst + avskrivningar − investeringar.' },
     { key: 'fcf', label: '5. Fritt kassaflöde positivt alla år', value: m.fcfYears >= 2 ? `${m.fcfPositive ? 'Ja' : 'Nej'}, ${m.fcfYears} år` : '–', rule: 'Ja', status: m.fcfYears >= 2 ? yes(m.fcfPositive) : 'none' },
     { key: 'margin', label: '6. Rörelsemarginal', value: `${pct(m.opMargin)}${m.marginTrend ? `, ${m.marginTrend}` : ''}`, rule: 'över 15 %, stabil eller stigande', status: margin },
