@@ -32,6 +32,8 @@ def main():
         raw, g, b = c.get("raw") or {}, c["graham"], c["buffett"]
         if raw.get("eps3") and raw["eps3"] > 0:
             g["pe3"] = round(price / raw["eps3"], 2)
+        if raw.get("eps") and raw["eps"] > 0:
+            c["peTtm"] = round(price / raw["eps"], 2)
         if raw.get("bvps") and raw["bvps"] > 0:
             g["pb"] = round(price / raw["bvps"], 2)
         if raw.get("ebit") and raw["ebit"] > 0 and raw.get("netDebt") is not None and c.get("shares"):

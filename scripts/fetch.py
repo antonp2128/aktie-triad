@@ -140,39 +140,77 @@ def analyze(symbol, meta):
     cash = row(bal, "Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents")
     fcf = row(cf, "Free Cash Flow")
 
+    # Senaste kvartalsrapporterna: rullande 12 månader (TTM) och senaste balansräkning,
+    # så att nyckeltalen stämmer med det man ser hos Avanza/Nordnet.
+    qinc, qbal = t.quarterly_income_stmt, t.quarterly_balance_sheet
+
+    def ttm(*names):
+        v = row(qinc, *names)
+        return sum(v[-4:]) if len(v) >= 4 else None
+
+    def latest(df_q, annual, *names):
+        v = row(df_q, *names)
+        return v[-1] if v else (annual[-1] if annual else None)
+
+    net_ttm = ttm("Net Income Common Stockholders", "Net Income") or (net[-1] if net else None)
+    op_ttm = ttm("Operating Income", "EBIT") or (op[-1] if op else None)
+    rev_ttm = ttm("Total Revenue", "Operating Revenue") or (revenue[-1] if revenue else None)
+    ebitda_ttm = ttm("EBITDA", "Normalized EBITDA") or (ebitda_s[-1] if ebitda_s else f(info.get("ebitda")))
+    eq_now = latest(qbal, equity, "Stockholders Equity", "Common Stock Equity")
+    ca_now = latest(qbal, cur_assets, "Current Assets")
+    cl_now = latest(qbal, cur_liab, "Current Liabilities")
+    nd_q = row(qbal, "Net Debt")
+    td_q = row(qbal, "Total Debt")
+    cash_q = row(qbal, "Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents")
+    report_date = None
+    if qbal is not None and not qbal.empty:
+        report_date = max(qbal.columns).strftime("%Y-%m-%d")
+
     # Totalt antal aktier (alla aktieslag) – Yahoos sharesOutstanding räknar ibland bara ett aktieslag
-    shares = (dil_shares[-1] if dil_shares else None) or f(info.get("impliedSharesOutstanding")) or f(info.get("sharesOutstanding"))
+    q_shares = row(qinc, "Diluted Average Shares", "Basic Average Shares")
+    shares = (q_shares[-1] if q_shares else None) or (dil_shares[-1] if dil_shares else None) or f(info.get("impliedSharesOutstanding")) or f(info.get("sharesOutstanding"))
     if not shares:
         raise ValueError("inget aktieantal")
 
     # Per aktie i handelsvalutan
     eps_hist = [n * fx / s for n, s in pair(net, dil_shares) if s]
-    eps = (net[-1] * fx / shares) if net else None
-    bvps = (equity[-1] * fx / shares) if equity else None
-    eps3 = sum(eps_hist[-3:]) / len(eps_hist[-3:]) if eps_hist else eps
+    eps = (net_ttm * fx / shares) if net_ttm is not None else None          # senaste 12 mån
+    bvps = (eq_now * fx / shares) if eq_now else None                        # senaste rapport
+    eps3_list = eps_hist[-2:] + ([eps] if eps is not None else [])          # Graham: snitt ~3 år
+    eps3 = sum(eps3_list) / len(eps3_list) if eps3_list else None
     pe3 = price / eps3 if eps3 and eps3 > 0 else None
+    pe_ttm = price / eps if eps and eps > 0 else None
     pb = price / bvps if bvps and bvps > 0 else None
 
-    current_ratio = (cur_assets[-1] / cur_liab[-1]) if cur_assets and cur_liab and cur_liab[-1] else f(info.get("currentRatio"))
-    profit_all = bool(net) and all(n > 0 for n in net)
+    current_ratio = (ca_now / cl_now) if ca_now and cl_now else f(info.get("currentRatio"))
+    profit_all = bool(net) and all(n > 0 for n in net) and (net_ttm is None or net_ttm > 0)
 
     # Buffett
     roes = [n / e for n, e in pair(net, equity) if e > 0]
+    if net_ttm is not None and eq_now and eq_now > 0:
+        roes.append(net_ttm / eq_now)
     roe5 = sum(roes) / len(roes) * 100 if roes else (f(info.get("returnOnEquity")) or 0) * 100 or None
     margins = [o / rv * 100 for o, rv in pair(op, revenue) if rv]
-    op_margin = margins[-1] if margins else (f(info.get("operatingMargins")) or 0) * 100 or None
+    op_margin = (op_ttm / rev_ttm * 100) if op_ttm is not None and rev_ttm else (margins[-1] if margins else None)
     trend = "stabil"
-    if len(margins) >= 2:
-        diff = margins[-1] - margins[0]
+    if margins and op_margin is not None:
+        diff = op_margin - margins[0]
         trend = "stigande" if diff > 1 else "fallande" if diff < -1 else "stabil"
-    nd = net_debt_s[-1] if net_debt_s else ((total_debt[-1] - cash[-1]) if total_debt and cash else None)
-    ebitda = ebitda_s[-1] if ebitda_s else f(info.get("ebitda"))
+    if nd_q:
+        nd = nd_q[-1]
+    elif td_q and cash_q:
+        nd = td_q[-1] - cash_q[-1]
+    else:
+        nd = net_debt_s[-1] if net_debt_s else ((total_debt[-1] - cash[-1]) if total_debt and cash else None)
+    ebitda = ebitda_ttm
     nd_ebitda = nd / ebitda if nd is not None and ebitda and ebitda > 0 else None
-    if nd is None and cash and not total_debt:
+    if nd is None and (cash_q or cash) and not (td_q or total_debt):
         nd_ebitda = -1.0  # ingen skuld
     fcf_growing = len(fcf) >= 2 and all(x > 0 for x in fcf) and fcf[-1] >= fcf[0]
-    ev = f(info.get("enterpriseValue"))
-    ev_ebit = ev / (op[-1] * fx) if ev and op and op[-1] > 0 else None
+    ev = price * shares + (nd * fx if nd is not None else 0)
+    ev_ebit = ev / (op_ttm * fx) if op_ttm and op_ttm > 0 else None
+    prev_close = f(info.get("regularMarketPreviousClose")) or f(info.get("previousClose"))
+    change = price / prev_close - 1 if prev_close else None
 
     # Fisher – kvantitativa approximationer (Fisher var kvalitativ; se varje motivering)
     rev_cagr = cagr(revenue)
@@ -214,6 +252,9 @@ def analyze(symbol, meta):
         "sector": info.get("sector") or meta[1],
         "segment": meta[1],
         "price": r(price),
+        "change": r(change, 4),
+        "peTtm": r(pe_ttm),
+        "reportDate": report_date,
         "shares": r(shares / 1e6, 1),
         "currency": cur,
         "years": len(revenue),
@@ -222,8 +263,8 @@ def analyze(symbol, meta):
         "buffett": {"roe5": r(roe5, 1), "opMargin": r(op_margin, 1), "marginTrend": trend, "netDebtEbitda": r(nd_ebitda), "fcfGrowing": fcf_growing, "evEbit": r(ev_ebit, 1)},
         "fisher": fisher,
         # Råvärden så att kursuppdateringarna under dagen kan räkna om värderingen
-        "raw": {"eps3": r(eps3, 4), "bvps": r(bvps, 4), "netDebt": r(nd * fx) if nd is not None else None, "ebit": r(op[-1] * fx) if op else None},
-        "forecast": {"revenue": round(revenue[-1] * fx / 1e6) if revenue else None, "growth": round(growth * 2) / 2, "margin": r(margin, 1), "targetPE": r(target_pe, 1), "discount": 10},
+        "raw": {"eps3": r(eps3, 4), "eps": r(eps, 4), "bvps": r(bvps, 4), "netDebt": r(nd * fx) if nd is not None else None, "ebit": r(op_ttm * fx) if op_ttm else None},
+        "forecast": {"revenue": round(rev_ttm * fx / 1e6) if rev_ttm else None, "growth": round(growth * 2) / 2, "margin": r(margin, 1), "targetPE": r(target_pe, 1), "discount": 10},
     }
 
 

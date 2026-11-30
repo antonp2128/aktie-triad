@@ -136,10 +136,10 @@ function GrahamTab({ d, set, a }) {
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
       <Card title="Djupvärde & säkerhetsmarginal" icon={Landmark}>
         <div className="grid gap-4 sm:grid-cols-2">
-          <NumInput id="g-pe" label="P/E-tal (3 års snitt)" value={g.pe3} onChange={up('pe3')} status={r.pe} hint="Godkänt under 15" />
+          <NumInput id="g-pe" label="P/E på snittvinst (ca 3 år)" value={g.pe3} onChange={up('pe3')} status={r.pe} hint="Grahams regel: snittvinst flera år, under 15" />
           <NumInput id="g-pb" label="P/B-tal (pris / eget kapital)" value={g.pb} onChange={up('pb')} status={r.pb} hint="Godkänt under 1,5" />
-          <NumInput id="g-eps" label="Vinst per aktie (EPS)" value={g.eps} onChange={up('eps')} suffix="kr" />
-          <NumInput id="g-bvps" label="Eget kapital per aktie (BVPS)" value={g.bvps} onChange={up('bvps')} suffix="kr" />
+          <NumInput id="g-eps" label="Vinst per aktie (12 mån)" value={g.eps} onChange={up('eps')} suffix="kr" />
+          <NumInput id="g-bvps" label="Eget kapital per aktie (senaste rapport)" value={g.bvps} onChange={up('bvps')} suffix="kr" />
           <NumInput id="g-cr" label="Balanslikviditet (current ratio)" value={g.currentRatio} onChange={up('currentRatio')} status={r.cr} hint="Godkänt över 2,0" />
         </div>
         <div className="mt-5 grid gap-3">
@@ -512,6 +512,28 @@ function Home({ data, rows, open, favs, toggleFav }) {
   );
 }
 
+/* ---------- Live-graf från TradingView ---------- */
+
+function TVChart({ ticker }) {
+  const ref = React.useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.innerHTML = '<div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>';
+    const s = document.createElement('script');
+    s.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+    s.async = true;
+    s.innerHTML = JSON.stringify({
+      symbol: `OMXSTO:${ticker.replace(/-/g, '_')}`, interval: 'D', range: '12M', timezone: 'Europe/Stockholm',
+      theme: 'light', style: '3', locale: 'sv_SE', autosize: true, hide_top_toolbar: false, hide_side_toolbar: true,
+      allow_symbol_change: false, save_image: false, calendar: false, hide_volume: true, support_host: 'https://www.tradingview.com',
+    });
+    el.appendChild(s);
+    return () => { el.innerHTML = ''; };
+  }, [ticker]);
+  return <div ref={ref} className="tradingview-widget-container h-[420px] w-full overflow-hidden rounded-xl border border-line" />;
+}
+
 /* ---------- Kursgraf ---------- */
 
 const RANGES = [['1M', 22], ['3M', 66], ['6M', 130], ['1Å', 252], ['2Å', 520]];
@@ -567,6 +589,23 @@ function PriceChart({ ticker, price, gNumber, fair }) {
   );
 }
 
+function ChartSwitch({ c, a }) {
+  const [mode, setMode] = useState('live');
+  return (
+    <div className="mt-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-1 rounded-xl border border-line bg-bg p-1" role="group" aria-label="Graf">
+          {[['live', 'Live-graf'], ['value', 'Kurs mot värde']].map(([k, l]) => (
+            <button key={k} onClick={() => setMode(k)} aria-pressed={mode === k} className={`h-8 rounded-lg px-3 text-sm ${mode === k ? 'bg-card font-semibold shadow-sm' : 'text-muted hover:text-ink'}`}>{l}</button>
+          ))}
+        </div>
+        <span className="text-xs text-muted">{mode === 'live' ? 'Live från TradingView (Nasdaq Stockholm)' : 'Dagskurser med Graham-talet och motiverad kurs'}</span>
+      </div>
+      {mode === 'live' ? <TVChart ticker={c.ticker} /> : <PriceChart ticker={c.ticker} price={num(c.price)} gNumber={a.gr.gNumber} fair={a.fc.fair} />}
+    </div>
+  );
+}
+
 /* ---------- Bolagsvy ---------- */
 
 function CompanyView({ c, rows, tab, setTab, back, open, favs, toggleFav }) {
@@ -590,13 +629,19 @@ function CompanyView({ c, rows, tab, setTab, back, open, favs, toggleFav }) {
               <button onClick={() => toggleFav(c.ticker)} aria-pressed={fav} aria-label={fav ? 'Ta bort från favoriter' : 'Lägg till i favoriter'} className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line ${fav ? 'text-warn' : 'text-muted'}`}><Star size={17} fill={fav ? 'currentColor' : 'none'} /></button>
             </div>
             <p className="mt-1 text-sm text-muted">{c.ticker} · {c.sector || ''} · {c.segment}</p>
+            <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums">
+              <span className="text-muted">P/E (12 mån) <b className="font-semibold text-ink">{fmt(c.peTtm, 1)}</b></span>
+              <span className="text-muted">P/B <b className="font-semibold text-ink">{fmt(num(c.graham.pb), 2)}</b></span>
+              <span className="text-muted">Vinst/aktie (12 mån) <b className="font-semibold text-ink">{kr(num(c.graham.eps))}</b></span>
+              {c.reportDate && <span className="text-muted">Senaste rapport {c.reportDate}</span>}
+            </p>
           </div>
           <div className="text-right">
             <div className="text-3xl font-semibold tabular-nums whitespace-nowrap">{kr(num(c.price))}</div>
             <Change v={c.change} className="text-sm font-medium" /> <span className="text-xs text-muted">idag</span>
           </div>
         </div>
-        <div className="mt-5"><PriceChart ticker={c.ticker} price={num(c.price)} gNumber={a.gr.gNumber} fair={a.fc.fair} /></div>
+        <ChartSwitch c={c} a={a} />
       </section>
 
       <section className="rounded-2xl border border-line bg-card p-5 shadow-[0_1px_3px_rgba(15,27,45,0.06)] sm:p-6">

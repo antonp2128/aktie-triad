@@ -118,7 +118,7 @@ export function grahamCalc(d) {
   const gNumber = eps > 0 && bvps > 0 ? Math.sqrt(22.5 * eps * bvps) : null;
   const safety = gNumber && price ? (gNumber - price) / gNumber : null;
   const rows = [
-    { key: 'pe', label: 'P/E-tal (3 års snitt)', rule: '< 15', status: below(g.pe3, 15) },
+    { key: 'pe', label: 'P/E på snittvinst (ca 3 år)', rule: '< 15', status: below(g.pe3, 15) },
     { key: 'pb', label: 'P/B-tal', rule: '< 1,5', status: below(g.pb, 1.5) },
     { key: 'mult', label: 'Graham-multipel (P/E × P/B)', rule: '< 22,5', status: below(multiple, 22.5) },
     { key: 'safety', label: 'Säkerhetsmarginal mot Graham-talet', rule: '> 0 %', status: safety === null ? 'none' : safety > 0.25 ? 'pass' : safety > 0 ? 'warn' : 'fail' },
