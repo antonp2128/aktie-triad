@@ -8,13 +8,15 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+MODELS = [m for m in [os.environ.get("GEMINI_MODEL", "").strip(), "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"] if m]
+MODEL = MODELS[0]
 POINTS = {
     "P4": "Har bolaget en säljorganisation som är bättre än konkurrenternas?",
     "P7": "Har bolaget goda relationer med sina anställda?",
@@ -26,7 +28,7 @@ POINTS = {
 }
 
 
-def ask(company):
+def ask(company, model=None):
     m = company["m"]
     facts = (f"Omsättning 12 mån: {m.get('revenueMsek')} MSEK. Rörelsemarginal: {m.get('opMargin')} %. "
              f"ROE-snitt: {m.get('roeAvg')} %. Omsättningstillväxt/år: {m.get('revCagr')} %. "
@@ -46,7 +48,7 @@ def ask(company):
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
     }).encode()
     req = urllib.request.Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent",
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model or MODEL}:generateContent",
         data=body, headers={"Content-Type": "application/json", "x-goog-api-key": KEY},
     )
     with urllib.request.urlopen(req, timeout=60) as resp:
@@ -62,29 +64,64 @@ def ask(company):
     return clean
 
 
+def http_error(e):
+    if isinstance(e, urllib.error.HTTPError):
+        try:
+            body = e.read().decode()[:300]
+        except Exception:
+            body = ""
+        return f"HTTP {e.code}: {body}"
+    return str(e)[:300]
+
+
 def main():
+    global MODEL
     if not KEY:
-        print("Ingen GEMINI_API_KEY – hoppar över AI-bedömningen.")
+        print("Ingen GEMINI_API_KEY – hoppar över AI-bedömningen.", flush=True)
         return
     data = json.loads((DOCS / "data.json").read_text(encoding="utf-8"))
+    comps = data["companies"]
+    # Hitta en modell som fungerar med nyckeln innan vi kör alla bolag
+    for m in MODELS:
+        try:
+            ask(comps[0], m)
+            MODEL = m
+            print(f"Använder modellen {m}", flush=True)
+            break
+        except Exception as e:
+            print(f"Modellen {m} fungerar inte: {http_error(e)}", flush=True)
+    else:
+        sys.exit("Ingen Gemini-modell svarade – kontrollera nyckeln.")
     path = DOCS / "ai.json"
     old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"items": {}}
-    items, ok = dict(old.get("items", {})), 0
-    for c in data["companies"]:
-        for attempt in range(3):
+    items, ok, fails_in_row = dict(old.get("items", {})), 0, 0
+
+    def save():
+        path.write_text(json.dumps({"updated": datetime.now(timezone.utc).isoformat(timespec="minutes"), "model": MODEL, "items": items}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+    for c in comps:
+        done = False
+        for attempt in range(2):
             try:
                 items[c["ticker"]] = ask(c)
-                ok += 1
-                print("ok  ", c["ticker"])
+                ok, fails_in_row, done = ok + 1, 0, True
+                print("ok  ", c["ticker"], flush=True)
                 break
-            except Exception as e:  # gratisnivån har en gräns per minut – vänta och försök igen
-                print("fel ", c["ticker"], str(e)[:120])
-                time.sleep(20 * (attempt + 1))
-        time.sleep(4.5)
+            except Exception as e:
+                print("fel ", c["ticker"], http_error(e), flush=True)
+                time.sleep(30)
+        if not done:
+            fails_in_row += 1
+            if fails_in_row >= 4:
+                print("Fyra bolag i rad misslyckades (troligen dagsgränsen) – sparar det som hunnits.", flush=True)
+                break
+        if ok and ok % 10 == 0:
+            save()
+        time.sleep(6.5)
     if ok == 0:
         sys.exit("Inga AI-bedömningar lyckades – behåller förra filen.")
-    path.write_text(json.dumps({"updated": datetime.now(timezone.utc).isoformat(timespec="minutes"), "model": MODEL, "items": items}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"Klart: {ok} bolag bedömda")
+    save()
+    print(f"Klart: {ok} bolag bedömda", flush=True)
 
 
 if __name__ == "__main__":
