@@ -15,7 +15,7 @@ from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-MODELS = [m for m in [os.environ.get("GEMINI_MODEL", "").strip(), "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"] if m]
+MODELS = [m for m in [os.environ.get("GEMINI_MODEL", "").strip(), "gemini-3.8-flash", "gemini-flash-latest", "gemini-flash-lite-latest"] if m]
 MODEL = MODELS[0]
 POINTS = {
     "P4": "Har bolaget en säljorganisation som är bättre än konkurrenternas?",
@@ -83,16 +83,23 @@ def main():
     comps = data["companies"]
     # Hitta en modell som fungerar med nyckeln innan vi kör alla bolag
     errors = {}
+    found = False
     for m in MODELS:
-        try:
-            ask(comps[0], m)
-            MODEL = m
-            print(f"Använder modellen {m}", flush=True)
+        for attempt in range(3):  # 503 = tillfälligt överbelastad, försök igen
+            try:
+                ask(comps[0], m)
+                MODEL, found = m, True
+                print(f"Använder modellen {m}", flush=True)
+                break
+            except Exception as e:
+                errors[m] = http_error(e).replace(KEY, "***")
+                print(f"Modellen {m} fungerar inte: {errors[m][:150]}", flush=True)
+                if "503" not in errors[m] and "429" not in errors[m]:
+                    break
+                time.sleep(20)
+        if found:
             break
-        except Exception as e:
-            errors[m] = http_error(e).replace(KEY, "***")
-            print(f"Modellen {m} fungerar inte: {errors[m]}", flush=True)
-    else:
+    if not found:
         (DOCS / "ai_status.json").write_text(json.dumps({"ok": False, "time": datetime.now(timezone.utc).isoformat(timespec="minutes"), "errors": errors}, ensure_ascii=False), encoding="utf-8")
         sys.exit("Ingen Gemini-modell svarade – kontrollera nyckeln.")
     path = DOCS / "ai.json"
@@ -104,7 +111,7 @@ def main():
 
     for c in comps:
         done = False
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 items[c["ticker"]] = ask(c)
                 ok, fails_in_row, done = ok + 1, 0, True
