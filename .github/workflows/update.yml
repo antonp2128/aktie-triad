@@ -1,0 +1,41 @@
+name: Uppdatera börsdata
+
+on:
+  schedule:
+    - cron: "40 17 * * 1-5"          # nyckeltal + kurser, varje vardagskväll (UTC)
+    - cron: "*/15 7-16 * * 1-5"      # kurser var 15:e minut under börsdagen (UTC)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/**, .github/workflows/**]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r scripts/requirements.txt
+      - name: Hämta nyckeltal (kväll, manuell körning eller första gången)
+        if: github.event.schedule != '*/15 7-16 * * 1-5' || hashFiles('docs/data.json') == ''
+        run: python scripts/fetch.py
+      - name: Uppdatera kurser
+        if: github.event.schedule == '*/15 7-16 * * 1-5' && hashFiles('docs/data.json') != ''
+        run: python scripts/prices.py
+      - name: Spara datan
+        run: |
+          git config user.name "aktie-bot"
+          git config user.email "aktie-bot@users.noreply.github.com"
+          git add docs/data.json
+          git diff --cached --quiet || git commit -m "Börsdata $(date -u +'%Y-%m-%d %H:%M') UTC"
+          git pull --rebase -q && git push
