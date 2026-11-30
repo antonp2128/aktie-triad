@@ -109,7 +109,12 @@ def main():
     def save():
         path.write_text(json.dumps({"updated": datetime.now(timezone.utc).isoformat(timespec="minutes"), "model": MODEL, "items": items}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
-    for c in comps:
+    only_missing = "--missing" in sys.argv
+    todo = [c for c in comps if not (only_missing and c["ticker"] in items)]
+    print(f"{len(todo)} bolag att bedöma" + (" (bara de som saknas)" if only_missing else ""), flush=True)
+    if not todo:
+        return
+    for c in todo:
         done = False
         for attempt in range(3):
             try:

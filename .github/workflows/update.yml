@@ -35,10 +35,11 @@ jobs:
         run: python scripts/prices.py
       - name: AI-bedömning av Fishers kvalitativa punkter
         continue-on-error: true
-        if: github.event.schedule == '15 6 * * 6' || github.event_name == 'workflow_dispatch' || hashFiles('docs/ai.json') == ''
+        if: github.event.schedule != '*/5 7-16 * * 1-5'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python -u scripts/ai_fisher.py
+        # Lördag: alla bolag bedöms om. Annars: bara nya bolag som saknar bedömning.
+        run: python -u scripts/ai_fisher.py ${{ github.event.schedule != '15 6 * * 6' && '--missing' || '' }}
       - name: Spara datan
         run: |
           git config user.name "aktie-bot"
