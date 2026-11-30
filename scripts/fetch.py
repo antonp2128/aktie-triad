@@ -140,7 +140,8 @@ def analyze(symbol, meta):
     cash = row(bal, "Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents")
     fcf = row(cf, "Free Cash Flow")
 
-    shares = f(info.get("sharesOutstanding")) or (dil_shares[-1] if dil_shares else None)
+    # Totalt antal aktier (alla aktieslag) – Yahoos sharesOutstanding räknar ibland bara ett aktieslag
+    shares = (dil_shares[-1] if dil_shares else None) or f(info.get("impliedSharesOutstanding")) or f(info.get("sharesOutstanding"))
     if not shares:
         raise ValueError("inget aktieantal")
 
@@ -200,7 +201,7 @@ def analyze(symbol, meta):
     # Prognos – utgår från historiken, går att justera i appen
     net_margins = [n / rv * 100 for n, rv in pair(net, revenue) if rv]
     growth = max(0.0, min(20.0, (rev_cagr or f(info.get("revenueGrowth")) or 0.03) * 100))
-    margin = sum(net_margins) / len(net_margins) if net_margins else None
+    margin = max(0.0, min(60.0, sum(net_margins) / len(net_margins))) if net_margins else None
     base_pe = pe3 or (price / eps if eps and eps > 0 else None)
     target_pe = max(8.0, min(25.0, base_pe)) if base_pe else 15.0
 
