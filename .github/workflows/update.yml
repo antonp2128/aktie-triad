@@ -36,6 +36,6 @@ jobs:
         run: |
           git config user.name "aktie-bot"
           git config user.email "aktie-bot@users.noreply.github.com"
-          git add docs/data.json
+          git add docs/data.json docs/history
           git diff --cached --quiet || git commit -m "Börsdata $(date -u +'%Y-%m-%d %H:%M') UTC"
           git pull --rebase -q && git push

@@ -242,3 +242,39 @@ export function bestFit(a) {
   const s = scores(a);
   return INVESTORS.reduce((b, i) => (s[i.key] > s[b.key] ? i : b), INVESTORS[0]);
 }
+
+// Köpläge enligt varje teori + samlad dom
+export function verdict(a) {
+  const up = a.fc.upside;
+  const safety = a.gr.safety;
+  const p = (x) => `${Math.round(x)} %`;
+  const items = [
+    {
+      key: 'graham', name: 'Benjamin Graham',
+      buy: a.gr.pct >= 70 && safety !== null && safety > 0,
+      why: safety === null
+        ? `Graham-talet går inte att räkna ut (negativ vinst eller eget kapital). ${p(a.gr.pct)} av kraven uppfyllda.`
+        : safety > 0
+          ? `Kursen ligger ${pctTxt(safety)} under Graham-talet ${kr(a.gr.gNumber)}. ${p(a.gr.pct)} av kraven uppfyllda.`
+          : `Kursen ligger ${pctTxt(-safety)} över Graham-talet ${kr(a.gr.gNumber)} – ingen säkerhetsmarginal.`,
+    },
+    {
+      key: 'buffett', name: 'Warren Buffett',
+      buy: a.bu.pct >= 80 && (up === null || up > -0.1),
+      why: a.bu.pct >= 80
+        ? (up !== null && up <= -0.1 ? `Kvalitetsbolag (${p(a.bu.pct)}), men priset ligger över motiverat värde.` : `Kvalitetsbolag till rimligt pris – ${p(a.bu.pct)} av kraven uppfyllda.`)
+        : `Når inte Buffetts kvalitetskrav fullt ut (${p(a.bu.pct)}).`,
+    },
+    {
+      key: 'fisher', name: 'Philip Fisher',
+      buy: a.fi.pct >= 65 && up !== null && up > 0,
+      why: a.fi.pct >= 65
+        ? (up !== null && up > 0 ? `Starka tillväxtsignaler (${p(a.fi.pct)}) och ${pctTxt(up)} uppsida i prognosen.` : `Starka tillväxtsignaler (${p(a.fi.pct)}), men tillväxten verkar redan inprisad.`)
+        : `Tillväxtsignalerna är för svaga (${p(a.fi.pct)}).`,
+    },
+  ];
+  const n = items.filter((i) => i.buy).length;
+  const level = n >= 2 ? 'strong' : n === 1 ? 'buy' : a.total >= 55 ? 'watch' : 'no';
+  const label = { strong: 'Starkt köpläge', buy: 'Köpläge', watch: 'Bevaka', no: 'Ej köpläge' }[level];
+  return { items, n, level, label, rank: n * 100 + a.total };
+}

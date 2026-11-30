@@ -16,6 +16,7 @@ import yfinance as yf
 from tickers import TICKERS
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "data.json"
+HIST = OUT.parent / "history"
 
 
 def f(x):
@@ -97,6 +98,19 @@ def dividend_streak(t):
     while last - n in years:
         n += 1
     return n
+
+
+def save_history(t, ticker):
+    """Sparar två års dagskurser till docs/history/<ticker>.json för grafen."""
+    try:
+        h = t.history(period="2y", interval="1d", auto_adjust=False)["Close"].dropna()
+    except Exception:
+        return
+    if h.empty:
+        return
+    HIST.mkdir(parents=True, exist_ok=True)
+    pts = [[d.strftime("%Y-%m-%d"), round(float(v), 2)] for d, v in h.items()]
+    (HIST / f"{ticker}.json").write_text(json.dumps(pts, separators=(",", ":")), encoding="utf-8")
 
 
 def analyze(symbol, meta):
@@ -189,6 +203,8 @@ def analyze(symbol, meta):
     margin = sum(net_margins) / len(net_margins) if net_margins else None
     base_pe = pe3 or (price / eps if eps and eps > 0 else None)
     target_pe = max(8.0, min(25.0, base_pe)) if base_pe else 15.0
+
+    save_history(t, symbol.replace(".ST", ""))
 
     return {
         "id": symbol,
