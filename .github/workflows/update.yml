@@ -34,6 +34,7 @@ jobs:
         if: github.event.schedule == '*/5 7-16 * * 1-5'
         run: python scripts/prices.py
       - name: AI-bedömning av Fishers kvalitativa punkter
+        continue-on-error: true
         if: github.event.schedule == '15 6 * * 6' || github.event_name == 'workflow_dispatch' || hashFiles('docs/ai.json') == ''
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -42,6 +43,6 @@ jobs:
         run: |
           git config user.name "aktie-bot"
           git config user.email "aktie-bot@users.noreply.github.com"
-          git add docs/data.json docs/history docs/ai.json 2>/dev/null || git add docs/data.json docs/history
+          git add docs/data.json docs/history; git add docs/ai.json docs/ai_status.json 2>/dev/null || true
           git diff --cached --quiet || git commit -m "Börsdata $(date -u +'%Y-%m-%d %H:%M') UTC"
           git pull --rebase -q && git push

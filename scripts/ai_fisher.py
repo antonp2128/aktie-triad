@@ -82,6 +82,7 @@ def main():
     data = json.loads((DOCS / "data.json").read_text(encoding="utf-8"))
     comps = data["companies"]
     # Hitta en modell som fungerar med nyckeln innan vi kör alla bolag
+    errors = {}
     for m in MODELS:
         try:
             ask(comps[0], m)
@@ -89,8 +90,10 @@ def main():
             print(f"Använder modellen {m}", flush=True)
             break
         except Exception as e:
-            print(f"Modellen {m} fungerar inte: {http_error(e)}", flush=True)
+            errors[m] = http_error(e).replace(KEY, "***")
+            print(f"Modellen {m} fungerar inte: {errors[m]}", flush=True)
     else:
+        (DOCS / "ai_status.json").write_text(json.dumps({"ok": False, "time": datetime.now(timezone.utc).isoformat(timespec="minutes"), "errors": errors}, ensure_ascii=False), encoding="utf-8")
         sys.exit("Ingen Gemini-modell svarade – kontrollera nyckeln.")
     path = DOCS / "ai.json"
     old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"items": {}}
@@ -121,6 +124,7 @@ def main():
     if ok == 0:
         sys.exit("Inga AI-bedömningar lyckades – behåller förra filen.")
     save()
+    (DOCS / "ai_status.json").write_text(json.dumps({"ok": True, "time": datetime.now(timezone.utc).isoformat(timespec="minutes"), "model": MODEL, "count": ok}), encoding="utf-8")
     print(f"Klart: {ok} bolag bedömda", flush=True)
 
 
