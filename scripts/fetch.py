@@ -166,7 +166,20 @@ def analyze(symbol, meta):  # meta = bolagsnamn
     report_date = max(qbal.columns).strftime("%Y-%m-%d") if qbal is not None and not qbal.empty else None
 
     q_sh = row(qinc, "Diluted Average Shares", "Basic Average Shares")
-    shares = (q_sh[-1] if q_sh else None) or (dil[-1] if dil else None) or f(info.get("impliedSharesOutstanding")) or f(info.get("sharesOutstanding"))
+    # Rimlighetskontroll: Yahoo har ibland fel skala på aktieantalet i någon tabell
+    # (t.ex. miljoner i stället för styck). Ta det första som stämmer med de övriga.
+    cands = [x for x in [q_sh[-1] if q_sh else None, dil[-1] if dil else None,
+                         f(info.get("impliedSharesOutstanding")), f(info.get("sharesOutstanding"))] if x and x > 0]
+    shares = None
+    if cands:
+        med = statistics.median(cands)
+        ok = [x for x in cands if med / 3 <= x <= med * 3]
+        shares = ok[0] if ok else med
+    if dil and shares:
+        dil = [d if shares / 3 <= d <= shares * 3 else None for d in dil]
+        dil = [d for d in dil if d]
+    if q_sh and shares and not (shares / 3 <= q_sh[-1] <= shares * 3):
+        q_sh = []
     if not shares:
         raise ValueError("inget aktieantal")
     S = fx / shares

@@ -1,0 +1,58 @@
+name: Live-kurser under börsdagen
+
+# Ett jobb som startar på morgonen och uppdaterar kurserna var 5:e minut i en loop
+# fram till börsstängning. Flera starttider som reserv: GitHubs schema är opålitligt,
+# och om ett jobb redan kör väntar nästa och avslutas direkt när börsen stängt.
+on:
+  schedule:
+    - cron: "45 6 * * 1-5"
+    - cron: "45 7 * * 1-5"
+    - cron: "15 8 * * 1-5"
+    - cron: "45 9 * * 1-5"
+    - cron: "45 11 * * 1-5"
+    - cron: "45 13 * * 1-5"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/live.yml, scripts/prices.py]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r scripts/requirements.txt
+      - name: Uppdatera kurser var 5:e minut tills börsen stänger
+        run: |
+          git config user.name "aktie-bot"
+          git config user.email "aktie-bot@users.noreply.github.com"
+          START=$(date +%s)
+          while true; do
+            NOW=$(date -u +%H%M); DOW=$(date -u +%u)
+            # Börsen 09:00–17:30 svensk tid = 07:00–16:30 UTC beroende på sommar-/vintertid
+            if [ "$DOW" -gt 5 ] || [ "$NOW" -gt 1635 ]; then echo "Börsen stängd – klart."; break; fi
+            if [ $(( $(date +%s) - START )) -gt 20400 ]; then echo "Nära tidsgränsen – nästa jobb tar över."; break; fi
+            if [ "$NOW" -ge 0655 ]; then
+              for attempt in 1 2 3; do
+                git fetch -q origin main && git reset -q --hard origin/main
+                python scripts/prices.py || break
+                git add docs/data.json
+                git diff --cached --quiet && break
+                git commit -q -m "Kurser $(date -u +'%H:%M') UTC"
+                git push -q && break
+                sleep 5
+              done
+            fi
+            sleep 300
+          done
