@@ -28,7 +28,6 @@ POINTS = {
 }
 
 
-SEARCH_
 SEARCH_ERRORS = []
 ERRORS = []
 SEARCH = {"ok": True, "fails": 0}
