@@ -152,7 +152,11 @@ def main():
     print(f"{len(todo)} bolag att bedöma" + (" (bara de som saknas)" if only_missing else ""), flush=True)
     if not todo:
         return
+    started = time.time()
     for c in todo:
+        if time.time() - started > 75 * 60:
+            print("Tidsgränsen nådd – sparar det som hunnits, resten tas vid nästa körning.", flush=True)
+            break
         done = False
         for attempt in range(3):
             try:
