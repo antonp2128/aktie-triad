@@ -182,6 +182,7 @@ def main():
             save()
         time.sleep(4)
     if ok == 0:
+        (DOCS / "ai_status.json").write_text(json.dumps({"ok": False, "time": datetime.now(timezone.utc).isoformat(timespec="minutes"), "model": MODEL, "count": 0, "errors": ERRORS[-15:], "searchErrors": SEARCH_ERRORS[-5:], "searchErrorCount": len(SEARCH_ERRORS)}, ensure_ascii=False), encoding="utf-8")
         sys.exit("Inga AI-bedömningar lyckades – behåller förra filen.")
     save()
     (DOCS / "ai_status.json").write_text(json.dumps({"ok": True, "time": datetime.now(timezone.utc).isoformat(timespec="minutes"), "model": MODEL, "count": ok, "errors": ERRORS[-15:], "searchErrors": SEARCH_ERRORS[-5:], "searchErrorCount": len(SEARCH_ERRORS)}, ensure_ascii=False), encoding="utf-8")
