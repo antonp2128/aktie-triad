@@ -35,6 +35,30 @@ VERSION = 2  # 2 = bedömning med Google-sökning efter aktuella nyheter
 TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
+def headlines(company, n=12):
+    """Senaste nyhetsrubrikerna från Google Nyheter (RSS, gratis, ingen kvot)."""
+    import html
+    import re
+    import urllib.parse
+    q = urllib.parse.quote(f'"{company["name"]}" aktie when:1y')
+    url = f"https://news.google.com/rss/search?q={q}&hl=sv&gl=SE&ceid=SE:sv"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=20) as r:
+            xml = r.read().decode("utf-8", "ignore")
+    except Exception as e:
+        print("  (inga rubriker:", str(e)[:80], ")", flush=True)
+        return []
+    out = []
+    for item in re.findall(r"<item>(.*?)</item>", xml, re.S)[:n]:
+        t = re.search(r"<title>(.*?)</title>", item, re.S)
+        d = re.search(r"<pubDate>(.*?)</pubDate>", item, re.S)
+        if t:
+            title = html.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", t.group(1))).strip()
+            date = d.group(1)[5:16] if d else ""
+            out.append(f"- {date}: {title}")
+    return out
+
+
 def call(model, prompt, search):
     body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.2}}
     if search:
@@ -61,11 +85,13 @@ def ask(company, model=None):
              f"(trend: {m.get('marginTrend')}). Omsättningstillväxt senaste året: {m.get('revRecent')} %, snitt: {m.get('revCagr')} %. "
              f"Aktiekurs nu: {company.get('price')} kr, högsta senaste året: {m.get('high52')} kr. Sektor: {company.get('sector')}.")
     questions = "\n".join(f"{k}: {q}" for k, q in POINTS.items())
+    news_lines = headlines(company)
+    news_block = ("Senaste nyhetsrubrikerna (Google Nyheter, nyast först):\n" + "\n".join(news_lines) + "\n") if news_lines else "Inga nyhetsrubriker hittades.\n"
     prompt = (
         f"Dagens datum är {TODAY}. Du är en kritisk aktieanalytiker som följer Philip Fishers metod och gör "
         f"'scuttlebutt'. SÖK FÖRST på nätet efter nyheter om {company['name']} ({company['ticker']}, Nasdaq Stockholm) "
         f"från de senaste 12 månaderna: kvartalsrapporter, vinstvarningar, konkurrenter, kundflykt, myndighetsgranskningar, "
-        f"ledningsbyten, strejker, skandaler, AI-hot mot affärsmodellen. {facts}\n"
+        f"ledningsbyten, strejker, skandaler, AI-hot mot affärsmodellen. {facts}\n{news_block}"
         f"Var skeptisk: ett bolag som var starkt historiskt kan ha försvagats. Väg in de senaste nyheterna tyngst. "
         f"Ge varje fråga en poäng 1–5 (1 = mycket svagt, 3 = neutralt/okänt, 5 = utmärkt) och en kort motivering "
         f"på svenska (max 25 ord). Saknas underlag: ge 3.\n{questions}\n"
@@ -75,17 +101,20 @@ def ask(company, model=None):
     )
     grounded = SEARCH["ok"]
     try:
+        if news_lines:  # rubrikerna räcker – spara Googles sökkvot
+            raise RuntimeError("rubriker från Google Nyheter används")
         if not SEARCH["ok"]:
             raise RuntimeError("sökning avstängd efter upprepade fel")
         res = call(model or MODEL, prompt, True)
         SEARCH["fails"] = 0
     except Exception as e:
-        if SEARCH["ok"]:
+        if SEARCH["ok"] and not news_lines:
             SEARCH["fails"] += 1
             if SEARCH["fails"] >= 5:
                 SEARCH["ok"] = False  # sparar kvot: sluta försöka söka om det aldrig fungerar  # sökning inte tillgänglig för modellen/kvoten – fall tillbaka utan sökning
-        SEARCH_ERRORS.append(http_error(e).replace(KEY, "***")[:300])
-        print("  (utan sökning:", SEARCH_ERRORS[-1][:120], ")", flush=True)
+        if not news_lines:
+            SEARCH_ERRORS.append(http_error(e).replace(KEY, "***")[:300])
+            print("  (utan sökning:", SEARCH_ERRORS[-1][:120], ")", flush=True)
         res, grounded = call(model or MODEL, prompt.replace("SÖK FÖRST på nätet efter", "Utgå från vad du vet om"), False), False
     clean = {}
     for k in POINTS:
@@ -96,7 +125,7 @@ def ask(company, model=None):
     n = res.get("news") or {}
     sent = str(n.get("sentiment", "neutral")).lower()
     clean["news"] = {"sentiment": sent if sent in ("positiv", "neutral", "negativ") else "neutral",
-                     "summary": str(n.get("summary", ""))[:500], "date": TODAY, "grounded": grounded}
+                     "summary": str(n.get("summary", ""))[:500], "date": TODAY, "grounded": grounded or bool(news_lines), "headlines": len(news_lines)}
     return clean
 
 
@@ -148,7 +177,7 @@ def main():
 
     only_missing = "--missing" in sys.argv
     # Äldre bedömningar (utan nyhetssökning) räknas som saknade och görs om
-    todo = [c for c in comps if not (only_missing and c["ticker"] in items and old_version >= VERSION and (items[c["ticker"]].get("news") or {}).get("summary"))]
+    todo = [c for c in comps if not (only_missing and c["ticker"] in items and old_version >= VERSION and (items[c["ticker"]].get("news") or {}).get("grounded"))]
     print(f"{len(todo)} bolag att bedöma" + (" (bara de som saknas)" if only_missing else ""), flush=True)
     if not todo:
         return
