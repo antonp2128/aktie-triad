@@ -15,7 +15,7 @@ from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-MODELS = [m for m in [os.environ.get("GEMINI_MODEL", "").strip(), "gemini-3.8-flash", "gemini-flash-latest", "gemini-flash-lite-latest"] if m]
+MODELS = [m for m in [os.environ.get("GEMINI_MODEL", "").strip(), "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.8-flash"] if m]
 MODEL = MODELS[0]
 POINTS = {
     "P4": "Har bolaget en säljorganisation som är bättre än konkurrenternas?",
@@ -28,6 +28,10 @@ POINTS = {
 }
 
 
+SEARCH_
+SEARCH_ERRORS = []
+ERRORS = []
+SEARCH = {"ok": True, "fails": 0}
 VERSION = 2  # 2 = bedömning med Google-sökning efter aktuella nyheter
 TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
@@ -70,11 +74,19 @@ def ask(company, model=None):
         '{"P4":{"score":3,"why":"..."}, ..., "P15":{...}, "summary":"en mening om ledning och konkurrenskraft", '
         '"news":{"sentiment":"positiv|neutral|negativ","summary":"2–3 meningar om det viktigaste som hänt senaste 12 månaderna"}}'
     )
-    grounded = True
+    grounded = SEARCH["ok"]
     try:
+        if not SEARCH["ok"]:
+            raise RuntimeError("sökning avstängd efter upprepade fel")
         res = call(model or MODEL, prompt, True)
-    except Exception as e:  # sökning inte tillgänglig för modellen/kvoten – fall tillbaka utan sökning
-        print("  (utan sökning:", http_error(e)[:100], ")", flush=True)
+        SEARCH["fails"] = 0
+    except Exception as e:
+        if SEARCH["ok"]:
+            SEARCH["fails"] += 1
+            if SEARCH["fails"] >= 5:
+                SEARCH["ok"] = False  # sparar kvot: sluta försöka söka om det aldrig fungerar  # sökning inte tillgänglig för modellen/kvoten – fall tillbaka utan sökning
+        SEARCH_ERRORS.append(http_error(e).replace(KEY, "***")[:300])
+        print("  (utan sökning:", SEARCH_ERRORS[-1][:120], ")", flush=True)
         res, grounded = call(model or MODEL, prompt.replace("SÖK FÖRST på nätet efter", "Utgå från vad du vet om"), False), False
     clean = {}
     for k in POINTS:
@@ -150,11 +162,17 @@ def main():
                 print("ok  ", c["ticker"], flush=True)
                 break
             except Exception as e:
-                print("fel ", c["ticker"], http_error(e), flush=True)
+                err = http_error(e).replace(KEY, "***")
+                ERRORS.append(f'{c["ticker"]} {MODEL}: {err[:160]}')
+                print("fel ", c["ticker"], err[:200], flush=True)
+                if ("429" in err or "RESOURCE_EXHAUSTED" in err) and MODELS.index(MODEL) + 1 < len(MODELS):
+                    MODEL = MODELS[MODELS.index(MODEL) + 1]  # kvoten slut – byt modell
+                    print("Byter till modellen", MODEL, flush=True)
+                    continue
                 time.sleep(30)
         if not done:
             fails_in_row += 1
-            if fails_in_row >= 4:
+            if fails_in_row >= 6:
                 print("Fyra bolag i rad misslyckades (troligen dagsgränsen) – sparar det som hunnits.", flush=True)
                 break
         if ok and ok % 10 == 0:
@@ -163,7 +181,7 @@ def main():
     if ok == 0:
         sys.exit("Inga AI-bedömningar lyckades – behåller förra filen.")
     save()
-    (DOCS / "ai_status.json").write_text(json.dumps({"ok": True, "time": datetime.now(timezone.utc).isoformat(timespec="minutes"), "model": MODEL, "count": ok}), encoding="utf-8")
+    (DOCS / "ai_status.json").write_text(json.dumps({"ok": True, "time": datetime.now(timezone.utc).isoformat(timespec="minutes"), "model": MODEL, "count": ok, "errors": ERRORS[-15:], "searchErrors": SEARCH_ERRORS[-5:], "searchErrorCount": len(SEARCH_ERRORS)}, ensure_ascii=False), encoding="utf-8")
     print(f"Klart: {ok} bolag bedömda", flush=True)
 
 
