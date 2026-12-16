@@ -96,15 +96,17 @@ def dividend_streak(t):
 
 
 def save_history(t, ticker):
+    """Sparar två års dagskurser och returnerar högsta kurs senaste året."""
     try:
         h = t.history(period="2y", interval="1d", auto_adjust=False)["Close"].dropna()
     except Exception:
-        return
+        return None
     if h.empty:
-        return
+        return None
     HIST.mkdir(parents=True, exist_ok=True)
     pts = [[d.strftime("%Y-%m-%d"), round(float(v), 2)] for d, v in h.items()]
     (HIST / f"{ticker}.json").write_text(json.dumps(pts, separators=(",", ":")), encoding="utf-8")
+    return float(h.iloc[-252:].max())
 
 
 def analyze(symbol, meta):  # meta = bolagsnamn
@@ -231,15 +233,18 @@ def analyze(symbol, meta):  # meta = bolagsnamn
 
     # Prognos (från historiken)
     nms = [n / rv * 100 for n, rv in pair(net, revenue) if rv]
-    growth = max(0.0, min(20.0, (rev_cagr if rev_cagr is not None else 0.03) * 100))
-    margin = max(0.0, min(60.0, mean(nms))) if nms else None
+    # Försiktig prognos: den LÄGSTA av snittillväxten och senaste årets tillväxt,
+    # och den lägsta av snittmarginalen och senaste årets marginal.
+    g_opts = [x for x in [rev_cagr * 100 if rev_cagr is not None else None, rev_recent] if x is not None]
+    growth = max(0.0, min(20.0, min(g_opts) if g_opts else 3.0))
+    margin = max(0.0, min(60.0, min(mean(nms), nms[-1]))) if nms else None
     pe_now = price / eps if eps and eps > 0 else None
     target_pe = max(8.0, min(25.0, pe_now)) if pe_now else 15.0
 
     mcap_msek = price * shares / 1e6
     segment = "Large Cap" if mcap_msek >= 11000 else "Mid Cap" if mcap_msek >= 1700 else "Small Cap"
     prev = f(info.get("regularMarketPreviousClose")) or f(info.get("previousClose"))
-    save_history(t, symbol.replace(".ST", ""))
+    high52 = save_history(t, symbol.replace(".ST", ""))
     M = lambda x: r(x * fx / 1e6, 0) if x is not None else None  # noqa: E731  -> MSEK
 
     return {
@@ -274,6 +279,7 @@ def analyze(symbol, meta):  # meta = bolagsnamn
             "rdShare": r(rd_share, 1),
             "grossStd": r(gm_std, 1),
             "bigImpairment": big_impairment,
+            "high52": r(high52),
             "investKept": r(invest_kept, 2),
             "sectorMargin": None,
         },

@@ -6,7 +6,7 @@ import {
 } from 'recharts';
 import {
   Landmark, ShieldCheck, Sprout, TrendingUp, LayoutDashboard, CheckCircle2, AlertTriangle,
-  XCircle, Circle, Star, ArrowLeft, ArrowUpDown, Info, Search, Trophy, RefreshCw, Target, Eye, X,
+  XCircle, Circle, Star, ArrowLeft, ArrowUpDown, Info, Search, Trophy, RefreshCw, Target, Eye, X, ShieldAlert,
 } from 'lucide-react';
 import {
   INVESTORS, analyze, conclusion, bestFit, scores, verdict, num, fmt, kr, pctTxt,
@@ -226,7 +226,7 @@ function ForecastTab({ d, set, a }) {
           <NumInput id="p-m" label="Förväntad framtida vinstmarginal (netto)" value={f.margin} onChange={up('margin')} suffix="%" />
           <NumInput id="p-pe" label="Mål-P/E om 5 år" value={f.targetPE} onChange={up('targetPE')} />
           <NumInput id="p-r" label="Avkastningskrav / diskonteringsränta" value={f.discount} onChange={up('discount')} suffix="%" />
-          <p className="text-xs text-muted">Förifyllt från bolagets historik: tillväxt = snittet senaste åren (max 20 %), marginal = snittet av nettomarginalen, mål-P/E = dagens P/E inom 8–25. Räknar med {fmt(num(d.shares), 0)} miljoner aktier.</p>
+          <p className="text-xs text-muted">Försiktiga antaganden: tillväxten är den lägsta av snittet och senaste året (max 20 %) och avtar mot 3 % år 5; marginalen är den lägsta av snittet och senaste året; mål-P/E = dagens P/E inom 8–25. Räknar med {fmt(num(d.shares), 0)} miljoner aktier.</p>
         </div>
       </Card>
       <div className="grid grid-cols-1 content-start gap-5">
@@ -385,7 +385,7 @@ function BuyCard({ r, open }) {
     <button onClick={() => open(r.c.ticker)} className="flex w-full flex-col gap-3 rounded-2xl border border-line bg-card p-4 text-left shadow-[0_1px_3px_rgba(15,27,45,0.06)] hover:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0"><div className="truncate font-semibold">{r.c.name}</div><div className="text-xs text-muted">{r.c.ticker}</div></div>
-        <VerdictBadge v={r.v} />
+        <div className="flex flex-col items-end gap-1"><VerdictBadge v={r.v} />{r.v.trap && r.v.trap.level !== 'none' && <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${r.v.trap.level === 'low' ? 'text-warn' : 'text-fail'}`}><ShieldAlert size={12} />{r.v.trap.signals.length} varningstecken</span>}</div>
       </div>
       <div className="flex items-baseline gap-2"><span className="text-xl font-semibold tabular-nums whitespace-nowrap">{kr(r.c.price)}</span><Change v={r.c.change} className="text-sm" /></div>
       <div className="flex flex-wrap gap-1.5">
@@ -466,7 +466,7 @@ function Home({ data, rows, open, favs, toggleFav }) {
                     </td>
                     <td className="py-2"><div className="font-medium">{r.c.name}</div><div className="text-xs text-muted">{r.c.ticker} · {r.c.segment}</div></td>
                     <td className="py-2 pr-5 text-right whitespace-nowrap"><div>{kr(r.c.price)}</div><Change v={r.c.change} className="text-xs" /></td>
-                    <td className="py-2"><VerdictBadge v={r.v} /></td>
+                    <td className="py-2"><div className="flex items-center gap-1.5"><VerdictBadge v={r.v} />{r.v.trap && (r.v.trap.level === 'medium' || r.v.trap.level === 'high') && <ShieldAlert size={15} className="text-fail" aria-label="Varning för värdefälla" />}</div></td>
                     {['graham', 'buffett', 'fisher'].map((k) => <td key={k} className={`py-2 text-right font-medium text-${toneFor(r.s[k])}`}>{fmt(r.s[k], 0)} %</td>)}
                     <td className="py-2 text-right whitespace-nowrap">{sgn(r.a.gr.safety)}</td>
                     <td className="py-2 text-right whitespace-nowrap">{sgn(r.a.fc.upside)}</td>
@@ -483,6 +483,7 @@ function Home({ data, rows, open, favs, toggleFav }) {
           <li><b>Graham:</b> minst 70 % av Grahams krav uppfyllda och kursen under Graham-talet (säkerhetsmarginal).</li>
           <li><b>Buffett:</b> minst 80 % av kvalitetskraven och priset inte mer än 10 % över det motiverade värdet.</li>
           <li><b>Fisher:</b> minst 65 % på tillväxtsignalerna och uppsida i 5-årsprognosen.</li>
+          <li><b>Värdefälle-varning:</b> kursras över 40 % från årshögsta, fallande marginal, inbromsande tillväxt och negativa nyheter. Två tecken ger högst "Köpläge", tre eller fler ger inget köpläge.</li>
           <li><b>Starkt köpläge</b> = två eller tre teorier säger köp. <b>Köpläge</b> = en teori. <b>Bevaka</b> = inget köpläge men totalpoäng över 55 %.</li>
         </ul>
         {data.failed?.length > 0 && <p className="mt-2">{data.failed.length} bolag kunde inte hämtas senast: {data.failed.map((x) => x.ticker).join(', ')}</p>}
@@ -585,6 +586,33 @@ function ChartSwitch({ c, a }) {
   );
 }
 
+function TrapCard({ trap, news }) {
+  if (!trap || trap.level === 'none') return null;
+  const strong = trap.level === 'high' || trap.level === 'medium';
+  return (
+    <section className={`rounded-2xl border p-5 sm:p-6 ${strong ? 'border-fail/40 bg-fail/5' : 'border-warn/40 bg-warn/5'}`}>
+      <h3 className={`flex items-center gap-2 text-lg font-semibold ${strong ? 'text-fail' : 'text-warn'}`}>
+        <ShieldAlert size={20} />{strong ? 'Varning: möjlig värdefälla' : 'Värt att hålla koll på'}
+      </h3>
+      <p className="mt-1 text-sm text-muted">{trap.level === 'high' ? 'Tre eller fler varningstecken – appen ger därför inget köpläge, oavsett nyckeltalen.' : trap.level === 'medium' ? 'Två varningstecken – appen ger därför högst "Köpläge", aldrig "Starkt köpläge".' : 'Ett varningstecken – påverkar inte domen men är bra att känna till.'}</p>
+      <ul className="mt-3 grid gap-1.5 text-sm">{trap.signals.map((s) => <li key={s.key} className="flex gap-2"><span aria-hidden="true">•</span><span>{s.text}</span></li>)}</ul>
+      {news && news.summary && !trap.signals.some((s) => s.key === 'news') && <p className="mt-3 text-sm text-muted"><b>Senaste nyheterna (AI):</b> {news.summary}</p>}
+    </section>
+  );
+}
+
+function NewsCard({ news }) {
+  if (!news || !news.summary) return null;
+  const tone = news.sentiment === 'negativ' ? 'text-fail' : news.sentiment === 'positiv' ? 'text-pass' : 'text-muted';
+  return (
+    <section className="rounded-2xl border border-line bg-card p-5 shadow-[0_1px_3px_rgba(15,27,45,0.06)] sm:p-6">
+      <h3 className="text-lg font-semibold">Senaste nyheterna <span className={`ml-1 text-sm font-medium ${tone}`}>({news.sentiment || 'neutral'})</span></h3>
+      <p className="mt-2 text-[15px] leading-relaxed">{news.summary}</p>
+      <p className="mt-2 text-xs text-muted">AI-sammanfattning från nyhetssökning{news.date ? `, ${news.date}` : ''}. Kontrollera gärna själv.</p>
+    </section>
+  );
+}
+
 /* ---------- Bolagsvy ---------- */
 
 function CompanyView({ c, rows, tab, setTab, back, open, favs, toggleFav }) {
@@ -623,6 +651,7 @@ function CompanyView({ c, rows, tab, setTab, back, open, favs, toggleFav }) {
         <ChartSwitch c={c} a={a} />
       </section>
 
+      <TrapCard trap={a.trap} news={c.ai?.news} />
       <section className="rounded-2xl border border-line bg-card p-5 shadow-[0_1px_3px_rgba(15,27,45,0.06)] sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-semibold">Köpläge enligt teorierna</h3>
@@ -642,6 +671,7 @@ function CompanyView({ c, rows, tab, setTab, back, open, favs, toggleFav }) {
         <p className="mt-4 text-[15px] leading-relaxed">{conclusion(d, a)}</p>
       </section>
 
+      {(!a.trap || a.trap.level === 'none' || a.trap.level === 'low') && <NewsCard news={c.ai?.news} />}
       <section>
         <h3 className="mb-2 text-lg font-semibold">Beräkningarna bakom</h3>
         <nav className="flex gap-1 overflow-x-auto border-b border-line" aria-label="Detaljer">

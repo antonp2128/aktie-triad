@@ -72,10 +72,10 @@ export function buffettCalc(d, fc) {
   if (!fin && (nd !== null || de !== null)) {
     const ok = [nd === null ? null : nd < 2, de === null ? null : de < 0.5].filter((x) => x !== null);
     const good = ok.filter(Boolean).length;
-    debt = good === ok.length ? 'pass' : good > 0 ? 'warn' : 'fail';
+    debt = de !== null && de > 1 ? 'fail' : good === ok.length ? 'pass' : good > 0 ? 'warn' : 'fail'; // skuld > eget kapital = underkänt
   }
   let margin = above(m.opMargin, 15);
-  if (margin === 'pass' && m.marginTrend === 'fallande') margin = 'warn';
+  if (m.marginTrend === 'fallande' && margin !== 'none') margin = 'fail'; // fallande marginal = underkänt
   const dil = N(m.dilution) === null ? 'none' : m.dilution <= 2 ? 'pass' : m.dilution <= 5 ? 'warn' : 'fail';
   let price = 'none';
   if (L.evEbit !== null || L.oeYield !== null) {
@@ -85,10 +85,10 @@ export function buffettCalc(d, fc) {
   const rows = [
     { key: 'roe', label: '1. Avkastning på eget kapital (snitt)', value: pct(m.roeAvg), rule: 'över 15 % och stabil', status: roe, note: m.roeYears ? `${m.roeYears} mätpunkter, ${m.roeStable ? 'aldrig under 10 %' : 'ojämn'}.` : '' },
     { key: 'rotc', label: '2. Avkastning på materiellt kapital', value: pct(m.rotc), rule: 'över 20 %', status: above(m.rotc, 20), note: 'Rörelseresultat / (eget kapital + skulder − goodwill och immateriella tillgångar).' },
-    { key: 'debt', label: '3. Låg skuld', value: fin ? '–' : `${f1(nd, 2)}x / ${f1(de, 2)}`, rule: 'nettoskuld/EBITDA < 2,0 och skuldsättningsgrad < 0,5', status: debt, note: fin ? 'Banker och finansbolag lånar som affärsmodell – kravet räknas inte.' : '' },
+    { key: 'debt', label: '3. Låg skuld', value: fin ? '–' : `${f1(nd, 2)}x / ${f1(de, 2)}`, rule: 'nettoskuld/EBITDA < 2,0 och skuldsättningsgrad < 0,5 (över 1,0 = underkänt)', status: debt, note: fin ? 'Banker och finansbolag lånar som affärsmodell – kravet räknas inte.' : '' },
     { key: 'oe', label: '4. Ägarresultat positivt och växande', value: m.oeYears >= 2 ? `${m.oeGrowing ? 'Ja' : 'Nej'} (${msek(m.oeMsek)} senaste 12 mån)` : '–', rule: 'Ja', status: m.oeYears >= 2 ? yes(m.oeGrowing) : 'none', note: 'Nettovinst + avskrivningar − investeringar.' },
     { key: 'fcf', label: '5. Fritt kassaflöde positivt alla år', value: m.fcfYears >= 2 ? `${m.fcfPositive ? 'Ja' : 'Nej'}, ${m.fcfYears} år` : '–', rule: 'Ja', status: m.fcfYears >= 2 ? yes(m.fcfPositive) : 'none' },
-    { key: 'margin', label: '6. Rörelsemarginal', value: `${pct(m.opMargin)}${m.marginTrend ? `, ${m.marginTrend}` : ''}`, rule: 'över 15 %, stabil eller stigande', status: margin },
+    { key: 'margin', label: '6. Rörelsemarginal', value: `${pct(m.opMargin)}${m.marginTrend ? `, ${m.marginTrend}` : ''}`, rule: 'över 15 %, stabil eller stigande (fallande = underkänt)', status: margin },
     { key: 'dil', label: '7. Egenfinansierad tillväxt – ändring i antal aktier', value: pct(m.dilution), rule: 'högst +2 %', status: dil },
     { key: 'price', label: '8. Vettigt pris', value: `EV/EBIT ${f1(L.evEbit)} · ägarresultat ${pct(L.oeYield)}`, rule: 'EV/EBIT < 15 eller ägarresultatsavkastning > 6 %', status: price },
   ];
@@ -145,10 +145,14 @@ export function forecastCalc(d) {
   const rev = N(f.revenue), g = N(f.growth) ?? 0, mg = N(f.margin), tpe = N(f.targetPE);
   const r = (N(f.discount) ?? 10) / 100, shares = N(d.shares), price = N(d.price), eps0 = N(m.eps);
   if (rev === null || mg === null || !shares) return { ready: false, years: [], upside: null, fair: null };
+  // Tillväxten avtar år för år mot högst 3 % i år 5 (försiktigt, som i en DCF-modell)
+  const gLong = Math.min(g, 3);
+  let revenue = rev;
   const years = [1, 2, 3, 4, 5].map((t) => {
-    const revenue = rev * Math.pow(1 + g / 100, t);
+    const gt = g + ((gLong - g) * (t - 1)) / 4;
+    revenue *= 1 + gt / 100;
     const profit = revenue * (mg / 100);
-    return { year: `År ${t}`, revenue: Math.round(revenue), profit: Math.round(profit), eps: profit / shares };
+    return { year: `År ${t}`, growth: gt, revenue: Math.round(revenue), profit: Math.round(profit), eps: profit / shares };
   });
   const pe0 = price && eps0 > 0 ? price / eps0 : null;
   const fpe1 = price && years[0].eps > 0 ? price / years[0].eps : null;
@@ -157,6 +161,21 @@ export function forecastCalc(d) {
   const fair = value5 !== null ? value5 / Math.pow(1 + r, 5) : null;
   const upside = fair !== null && price ? fair / price - 1 : null;
   return { ready: true, years, pe0, fpe1, fpe3, value5, fair, upside };
+}
+
+// Värdefälla: tecken på att ett "billigt" bolag är billigt av en anledning
+export function trapCheck(d) {
+  const m = d.m || {}, price = N(d.price), hi = N(m.high52);
+  const signals = [];
+  const dd = price && hi ? 1 - price / hi : null;
+  if (dd !== null && dd >= 0.4) signals.push({ key: 'dd', text: `Kursen har fallit ${fmt(dd * 100, 0)} % från årshögsta (${kr(hi)}).` });
+  if (m.marginTrend === 'fallande') signals.push({ key: 'margin', text: `Rörelsemarginalen faller (${pct(m.opMarginFirst)} → ${pct(m.opMargin)}).` });
+  if (N(m.revRecent) !== null && (m.revRecent < 0 || (N(m.revCagr) !== null && m.revCagr > 0 && m.revRecent < m.revCagr * 0.6)))
+    signals.push({ key: 'growth', text: `Tillväxten bromsar in: ${pct(m.revRecent)} senaste året mot ${pct(m.revCagr)} i snitt.` });
+  const news = d.ai?.news;
+  if (news && news.sentiment === 'negativ') signals.push({ key: 'news', text: `Negativa nyheter: ${news.summary}` });
+  const level = signals.length >= 3 ? 'high' : signals.length === 2 ? 'medium' : signals.length === 1 ? 'low' : 'none';
+  return { signals, level, drawdown: dd };
 }
 
 export function analyze(d) {
@@ -172,7 +191,7 @@ export function analyze(d) {
     { axis: 'Tillväxtpotential', short: 'Tillväxt', v: avg([sc('P1'), sc('P2'), sc('P3'), lin(d.forecast?.growth, 15, 0)]) },
     { axis: 'Ledningskvalitet', short: 'Ledning', v: avg([sc('P8'), sc('P9'), sc('P14'), sc('P15'), sc('P12'), sc('P13')]) },
   ].map((x) => ({ ...x, v: Math.round(x.v ?? 0) }));
-  return { gr, bu, fi, fc, radar, total: (gr.pct + bu.pct + fi.pct) / 3 };
+  return { gr, bu, fi, fc, radar, trap: trapCheck(d), total: (gr.pct + bu.pct + fi.pct) / 3 };
 }
 
 export function conclusion(d, a) {
@@ -184,6 +203,9 @@ export function conclusion(d, a) {
   ].sort((x, y) => y.p - x.p);
   const best = scores[0];
   const parts = [];
+  if (a.trap && (a.trap.level === 'high' || a.trap.level === 'medium')) {
+    parts.push(`Varning för värdefälla: ${a.trap.signals.length} tecken på att aktien kan vara billig av en anledning – siffrorna bakåt ser bättre ut än läget framåt.`);
+  }
   if (best.p < 50) {
     parts.push(`${name} uppfyller inte majoriteten av kraven hos någon av de tre investerarna. Högst poäng får det hos ${best.who} (${Math.round(best.p)} %), men profilen är svag.`);
   } else {
@@ -253,8 +275,12 @@ export function verdict(a) {
         : `Tillväxtsignalerna är för svaga (${p(a.fi.pct)}).`,
     },
   ];
-  const n = items.filter((i) => i.buy).length;
-  const level = n >= 2 ? 'strong' : n === 1 ? 'buy' : a.total >= 55 ? 'watch' : 'no';
+  let n = items.filter((i) => i.buy).length;
+  let level = n >= 2 ? 'strong' : n === 1 ? 'buy' : a.total >= 55 ? 'watch' : 'no';
+  // Värdefälle-varning begränsar domen: 2 tecken = högst "Köpläge", 3+ = högst "Bevaka"
+  const trap = a.trap?.level;
+  if (trap === 'medium' && level === 'strong') level = 'buy';
+  if (trap === 'high' && (level === 'strong' || level === 'buy')) { level = 'watch'; n = 0; }
   const label = { strong: 'Starkt köpläge', buy: 'Köpläge', watch: 'Bevaka', no: 'Ej köpläge' }[level];
-  return { items, n, level, label, rank: n * 100 + a.total };
+  return { items, n, level, label, trap: a.trap, rank: n * 100 + a.total - (a.trap?.signals.length || 0) * 15 };
 }

@@ -28,39 +28,64 @@ POINTS = {
 }
 
 
+VERSION = 2  # 2 = bedömning med Google-sökning efter aktuella nyheter
+TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def call(model, prompt, search):
+    body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.2}}
+    if search:
+        body["tools"] = [{"google_search": {}}]
+    else:
+        body["generationConfig"]["responseMimeType"] = "application/json"
+    req = urllib.request.Request(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "x-goog-api-key": KEY},
+    )
+    with urllib.request.urlopen(req, timeout=90) as resp:
+        out = json.loads(resp.read())
+    parts = out["candidates"][0]["content"]["parts"]
+    text = "".join(p.get("text", "") for p in parts)
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0 or b < 0:
+        raise ValueError("inget JSON i svaret")
+    return json.loads(text[a:b + 1])
+
+
 def ask(company, model=None):
     m = company["m"]
-    facts = (f"Omsättning 12 mån: {m.get('revenueMsek')} MSEK. Rörelsemarginal: {m.get('opMargin')} %. "
-             f"ROE-snitt: {m.get('roeAvg')} %. Omsättningstillväxt/år: {m.get('revCagr')} %. "
-             f"Förändring i antal aktier: {m.get('dilution')} %. Sektor: {company.get('sector')}.")
+    facts = (f"Omsättning 12 mån: {m.get('revenueMsek')} MSEK. Rörelsemarginal: {m.get('opMargin')} % "
+             f"(trend: {m.get('marginTrend')}). Omsättningstillväxt senaste året: {m.get('revRecent')} %, snitt: {m.get('revCagr')} %. "
+             f"Aktiekurs nu: {company.get('price')} kr, högsta senaste året: {m.get('high52')} kr. Sektor: {company.get('sector')}.")
     questions = "\n".join(f"{k}: {q}" for k, q in POINTS.items())
     prompt = (
-        f"Du är en aktieanalytiker som följer Philip Fishers metod i 'Common Stocks and Uncommon Profits'. "
-        f"Bedöm det börsnoterade svenska bolaget {company['name']} ({company['ticker']} på Nasdaq Stockholm). {facts}\n"
-        f"Svara på varje fråga med en poäng 1–5 (1 = mycket svagt, 3 = neutralt/okänt, 5 = utmärkt) och en kort "
-        f"motivering på svenska (max 25 ord) som bygger på vad som är känt om bolaget: rapporter, nyheter, "
-        f"ledningsbyten, personalfrågor, skandaler. Om du inte vet: ge 3 och skriv att underlaget är svagt.\n"
-        f"{questions}\n"
-        'Svara ENDAST med JSON: {"P4":{"score":3,"why":"..."}, ... , "summary":"en mening om ledning och konkurrenskraft"}'
+        f"Dagens datum är {TODAY}. Du är en kritisk aktieanalytiker som följer Philip Fishers metod och gör "
+        f"'scuttlebutt'. SÖK FÖRST på nätet efter nyheter om {company['name']} ({company['ticker']}, Nasdaq Stockholm) "
+        f"från de senaste 12 månaderna: kvartalsrapporter, vinstvarningar, konkurrenter, kundflykt, myndighetsgranskningar, "
+        f"ledningsbyten, strejker, skandaler, AI-hot mot affärsmodellen. {facts}\n"
+        f"Var skeptisk: ett bolag som var starkt historiskt kan ha försvagats. Väg in de senaste nyheterna tyngst. "
+        f"Ge varje fråga en poäng 1–5 (1 = mycket svagt, 3 = neutralt/okänt, 5 = utmärkt) och en kort motivering "
+        f"på svenska (max 25 ord). Saknas underlag: ge 3.\n{questions}\n"
+        "Svara ENDAST med JSON, inget annat: "
+        '{"P4":{"score":3,"why":"..."}, ..., "P15":{...}, "summary":"en mening om ledning och konkurrenskraft", '
+        '"news":{"sentiment":"positiv|neutral|negativ","summary":"2–3 meningar om det viktigaste som hänt senaste 12 månaderna"}}'
     )
-    body = json.dumps({
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
-    }).encode()
-    req = urllib.request.Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model or MODEL}:generateContent",
-        data=body, headers={"Content-Type": "application/json", "x-goog-api-key": KEY},
-    )
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        out = json.loads(resp.read())
-    text = out["candidates"][0]["content"]["parts"][0]["text"]
-    res = json.loads(text)
+    grounded = True
+    try:
+        res = call(model or MODEL, prompt, True)
+    except Exception as e:  # sökning inte tillgänglig för modellen/kvoten – fall tillbaka utan sökning
+        print("  (utan sökning:", http_error(e)[:100], ")", flush=True)
+        res, grounded = call(model or MODEL, prompt.replace("SÖK FÖRST på nätet efter", "Utgå från vad du vet om"), False), False
     clean = {}
     for k in POINTS:
         v = res.get(k) or {}
-        s = int(v.get("score", 3)) if str(v.get("score", "")).strip().isdigit() else 3
-        clean[k] = {"score": max(1, min(5, s)), "why": str(v.get("why", ""))[:200]}
+        sc = str(v.get("score", "")).strip()
+        clean[k] = {"score": max(1, min(5, int(sc))) if sc.isdigit() else 3, "why": str(v.get("why", ""))[:200]}
     clean["summary"] = str(res.get("summary", ""))[:300]
+    n = res.get("news") or {}
+    sent = str(n.get("sentiment", "neutral")).lower()
+    clean["news"] = {"sentiment": sent if sent in ("positiv", "neutral", "negativ") else "neutral",
+                     "summary": str(n.get("summary", ""))[:500], "date": TODAY, "grounded": grounded}
     return clean
 
 
@@ -105,12 +130,14 @@ def main():
     path = DOCS / "ai.json"
     old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"items": {}}
     items, ok, fails_in_row = dict(old.get("items", {})), 0, 0
+    old_version = old.get("version", 1)
 
     def save():
-        path.write_text(json.dumps({"updated": datetime.now(timezone.utc).isoformat(timespec="minutes"), "model": MODEL, "items": items}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        path.write_text(json.dumps({"updated": datetime.now(timezone.utc).isoformat(timespec="minutes"), "model": MODEL, "version": VERSION, "items": items}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     only_missing = "--missing" in sys.argv
-    todo = [c for c in comps if not (only_missing and c["ticker"] in items)]
+    # Äldre bedömningar (utan nyhetssökning) räknas som saknade och görs om
+    todo = [c for c in comps if not (only_missing and c["ticker"] in items and old_version >= VERSION and (items[c["ticker"]].get("news") or {}).get("summary"))]
     print(f"{len(todo)} bolag att bedöma" + (" (bara de som saknas)" if only_missing else ""), flush=True)
     if not todo:
         return
@@ -132,7 +159,7 @@ def main():
                 break
         if ok and ok % 10 == 0:
             save()
-        time.sleep(6.5)
+        time.sleep(4)
     if ok == 0:
         sys.exit("Inga AI-bedömningar lyckades – behåller förra filen.")
     save()
