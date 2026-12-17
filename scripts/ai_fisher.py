@@ -178,6 +178,16 @@ def main():
     only_missing = "--missing" in sys.argv
     # Äldre bedömningar (utan nyhetssökning) räknas som saknade och görs om
     todo = [c for c in comps if not (only_missing and c["ticker"] in items and old_version >= VERSION and (items[c["ticker"]].get("news") or {}).get("grounded"))]
+
+    # Gratiskvoten räcker bara till ett tiotal bolag per dag – ta de viktigaste först:
+    # 1) saknar nyhetsbedömning, 2) lågt P/E (de som ser billiga ut och kan bli köpförslag
+    # eller vara värdefällor), 3) äldst bedömning.
+    def prio(c):
+        nw = (items.get(c["ticker"]) or {}).get("news") or {}
+        eps = (c.get("m") or {}).get("eps")
+        pe = c["price"] / eps if eps and eps > 0 and c.get("price") else 999
+        return (bool(nw.get("grounded")), pe, nw.get("date") or "")
+    todo.sort(key=prio)
     print(f"{len(todo)} bolag att bedöma" + (" (bara de som saknas)" if only_missing else ""), flush=True)
     if not todo:
         return
@@ -197,14 +207,17 @@ def main():
                 err = http_error(e).replace(KEY, "***")
                 ERRORS.append(f'{c["ticker"]} {MODEL}: {err[:160]}')
                 print("fel ", c["ticker"], err[:200], flush=True)
-                if ("429" in err or "RESOURCE_EXHAUSTED" in err) and MODELS.index(MODEL) + 1 < len(MODELS):
-                    MODEL = MODELS[MODELS.index(MODEL) + 1]  # kvoten slut – byt modell
-                    print("Byter till modellen", MODEL, flush=True)
-                    continue
+                if "429" in err or "RESOURCE_EXHAUSTED" in err:
+                    if MODELS.index(MODEL) + 1 < len(MODELS):
+                        MODEL = MODELS[MODELS.index(MODEL) + 1]  # kvoten slut – byt modell
+                        print("Byter till modellen", MODEL, flush=True)
+                        continue
+                    fails_in_row = 99  # alla modellers dagskvot slut – spara och sluta
+                    break
                 time.sleep(30)
         if not done:
             fails_in_row += 1
-            if fails_in_row >= 6:
+            if fails_in_row >= 6:  # (99 = dagskvoten slut)
                 print("Fyra bolag i rad misslyckades (troligen dagsgränsen) – sparar det som hunnits.", flush=True)
                 break
         if ok and ok % 10 == 0:

@@ -34,7 +34,7 @@ jobs:
         timeout-minutes: 80
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        # Lördag: alla bolag bedöms om. Annars: bara nya bolag som saknar bedömning.
+        # Vardagar: bolag som saknar nyhetsbedömning. Lördag: de äldsta bedömningarna görs om.
         run: python -u scripts/ai_fisher.py ${{ github.event.schedule != '15 6 * * 6' && '--missing' || '' }}
       - name: Spara datan
         run: |
