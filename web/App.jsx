@@ -14,6 +14,7 @@ import {
 
 const LS_FAV = 'triad.favs.v1';
 const LS_GROWTH = 'triad.growth.v1';
+const LS_ASSUME = 'triad.assume.v1';
 
 const load = (k, fallback) => {
   try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
@@ -210,35 +211,47 @@ function FisherTab({ a }) {
   );
 }
 
-function GrowthEditor({ f, setGrowth }) {
-  const own = f.growthOverridden;
-  const val = num(f.growth) ?? 0;
+const ASSUME = {
+  growth: { label: 'Förväntad årlig omsättningstillväxt', min: -10, max: 30, step: 0.5, suffix: '%', lo: -20, hi: 50,
+    appNote: 'Appens försiktiga antagande, som avtar mot 3 % år 5.', ownNote: 'Ditt antagande gäller varje år i fem år.' },
+  margin: { label: 'Förväntad framtida vinstmarginal (netto)', min: 0, max: 60, step: 0.5, suffix: '%', lo: -50, hi: 90,
+    appNote: 'Appens värde: lägsta av snittet och senaste årets nettomarginal.' },
+  targetPE: { label: 'Mål-P/E om 5 år', min: 5, max: 40, step: 0.5, suffix: '', lo: 1, hi: 100,
+    appNote: 'Appens värde: dagens P/E, begränsat till 8–25.' },
+  discount: { label: 'Avkastningskrav / diskonteringsränta', min: 4, max: 20, step: 0.5, suffix: '%', lo: 0, hi: 40,
+    appNote: 'Standard är 10 % per år – högre krav ger lägre motiverad kurs.' },
+};
+
+function AssumptionEditor({ k, f, setAssume }) {
+  const cfg = ASSUME[k];
+  const own = f.own?.[k] !== undefined;
+  const val = num(f[k]) ?? 0;
+  const appVal = own ? f.app?.[k] : f[k];
   const [text, setText] = useState(fmt(val, 1));
   useEffect(() => { setText(fmt(val, 1)); }, [val]);
-  const commit = (v) => { const n = num(v); if (n !== null) setGrowth(Math.max(-20, Math.min(50, n))); else setText(fmt(val, 1)); };
+  const commit = (v) => { const n = num(v); if (n !== null) setAssume(k, Math.max(cfg.lo, Math.min(cfg.hi, n))); else setText(fmt(val, 1)); };
+  const id = `p-${k}`;
   return (
     <div className={`rounded-xl border p-3.5 ${own ? 'border-primary/50 bg-primary/5' : 'border-line bg-bg'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor="p-g" className="text-sm font-medium">Förväntad årlig omsättningstillväxt</label>
+        <label htmlFor={id} className="text-sm font-medium">{cfg.label}</label>
         <div className="flex items-center gap-1">
-          <input aria-label="Tillväxt i procent" inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} onBlur={(e) => commit(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') commit(e.currentTarget.value); }}
+          <input aria-label={`${cfg.label}, värde`} inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} onBlur={(e) => commit(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') commit(e.currentTarget.value); }}
             className="h-10 w-20 rounded-lg border border-line bg-card px-2 text-right text-base font-semibold tabular-nums outline-none focus:ring-2 focus:ring-primary/40" />
-          <span className="text-sm text-muted">%</span>
+          <span className="w-4 text-sm text-muted">{cfg.suffix}</span>
         </div>
       </div>
-      <input id="p-g" type="range" min="-10" max="30" step="0.5" value={Math.max(-10, Math.min(30, val))} onChange={(e) => setGrowth(Number(e.target.value))} className="mt-2 h-11 w-full accent-[rgb(var(--primary))]" />
-      <div className="flex justify-between text-xs text-muted"><span>−10 %</span><span>0 %</span><span>30 %</span></div>
+      <input id={id} type="range" min={cfg.min} max={cfg.max} step={cfg.step} value={Math.max(cfg.min, Math.min(cfg.max, val))} onChange={(e) => setAssume(k, Number(e.target.value))} className="mt-2 h-11 w-full accent-[rgb(var(--primary))]" />
+      <div className="flex justify-between text-xs text-muted"><span>{cfg.min}{cfg.suffix ? ` ${cfg.suffix}` : ''}</span><span>{cfg.max}{cfg.suffix ? ` ${cfg.suffix}` : ''}</span></div>
       <p className="mt-2 text-xs text-muted">
-        {own
-          ? <>Ditt antagande gäller varje år i fem år. Appens försiktiga värde var {fmt(num(f.growthApp), 1)} %. </>
-          : <>Appens försiktiga antagande, som avtar mot 3 % år 5. Dra i reglaget eller skriv vad ni tror. </>}
-        {own && <button onClick={() => setGrowth(null)} className="font-semibold text-primary underline">Återställ</button>}
+        {own ? <>{cfg.ownNote ? `${cfg.ownNote} ` : 'Ditt eget antagande. '}Appens värde var {fmt(num(appVal), 1)}{cfg.suffix ? ` ${cfg.suffix}` : ''}. <button onClick={() => setAssume(k, null)} className="font-semibold text-primary underline">Återställ</button></>
+          : <>{cfg.appNote} Dra eller skriv vad ni tror.</>}
       </p>
     </div>
   );
 }
 
-function ForecastTab({ d, set, a, setGrowth }) {
+function ForecastTab({ d, set, a, setAssume }) {
   const f = d.forecast;
   const fc = a.fc;
   const up = (k) => (v) => set((x) => { x.forecast[k] = v; });
@@ -247,10 +260,11 @@ function ForecastTab({ d, set, a, setGrowth }) {
       <Card title="Antaganden" icon={TrendingUp} className="self-start">
         <div className="grid gap-4">
           <NumInput id="p-rev" label="Nuvarande omsättning" value={f.revenue} onChange={up('revenue')} suffix="MSEK" />
-          <GrowthEditor f={f} setGrowth={setGrowth} />
-          <NumInput id="p-m" label="Förväntad framtida vinstmarginal (netto)" value={f.margin} onChange={up('margin')} suffix="%" />
-          <NumInput id="p-pe" label="Mål-P/E om 5 år" value={f.targetPE} onChange={up('targetPE')} />
-          <NumInput id="p-r" label="Avkastningskrav / diskonteringsränta" value={f.discount} onChange={up('discount')} suffix="%" />
+          <AssumptionEditor k="growth" f={f} setAssume={setAssume} />
+          <AssumptionEditor k="margin" f={f} setAssume={setAssume} />
+          <AssumptionEditor k="targetPE" f={f} setAssume={setAssume} />
+          <AssumptionEditor k="discount" f={f} setAssume={setAssume} />
+          {f.own && Object.keys(f.own).length > 1 && <button onClick={() => Object.keys(ASSUME).forEach((k) => setAssume(k, null))} className="h-11 rounded-xl border border-line bg-card text-sm font-medium hover:border-primary">Återställ alla till appens värden</button>}
           <p className="text-xs text-muted">Appens försiktiga grund: tillväxten är den lägsta av snittet och senaste året (max 20 %); marginalen är den lägsta av snittet och senaste året; mål-P/E = dagens P/E inom 8–25. Räknar med {fmt(num(d.shares), 0)} miljoner aktier.</p>
         </div>
       </Card>
@@ -489,7 +503,7 @@ function Home({ data, rows, open, favs, toggleFav }) {
                     <td className="py-2">
                       <button onClick={(e) => { e.stopPropagation(); toggleFav(r.c.ticker); }} aria-pressed={fav} aria-label={fav ? `Ta bort ${r.c.name} från favoriter` : `Lägg till ${r.c.name} i favoriter`} className={`inline-flex h-9 w-9 items-center justify-center rounded-lg ${fav ? 'text-warn' : 'text-muted'}`}><Star size={16} fill={fav ? 'currentColor' : 'none'} /></button>
                     </td>
-                    <td className="py-2"><div className="font-medium">{r.c.name}</div><div className="text-xs text-muted">{r.c.ticker} · {r.c.segment}{r.c.forecast?.growthOverridden ? ` · din tillväxt ${fmt(r.c.forecast.growth, 1)} %` : ''}</div></td>
+                    <td className="py-2"><div className="font-medium">{r.c.name}</div><div className="text-xs text-muted">{r.c.ticker} · {r.c.segment}{r.c.forecast?.own ? ' · egna antaganden' : ''}</div></td>
                     <td className="py-2 pr-5 text-right whitespace-nowrap"><div>{kr(r.c.price)}</div><Change v={r.c.change} className="text-xs" /></td>
                     <td className="py-2"><div className="flex items-center gap-1.5"><VerdictBadge v={r.v} />{r.v.trap && (r.v.trap.level === 'medium' || r.v.trap.level === 'high') && <ShieldAlert size={15} className="text-fail" aria-label="Varning för värdefälla" />}</div></td>
                     {['graham', 'buffett', 'fisher'].map((k) => <td key={k} className={`py-2 text-right font-medium text-${toneFor(r.s[k])}`}>{fmt(r.s[k], 0)} %</td>)}
@@ -640,12 +654,12 @@ function NewsCard({ news }) {
 
 /* ---------- Bolagsvy ---------- */
 
-function CompanyView({ c, rows, tab, setTab, back, open, favs, toggleFav, setGrowth }) {
+function CompanyView({ c, rows, tab, setTab, back, open, favs, toggleFav, setAssume }) {
   const d = c;
   const a = useMemo(() => analyze(d), [d]);
   const v = verdict(a);
   const fav = favs.includes(c.ticker);
-  const props = { d, set: () => {}, a, setGrowth: (g) => setGrowth(c.ticker, g) };
+  const props = { d, set: () => {}, a, setAssume: (k, v) => setAssume(c.ticker, k, v) };
   return (
     <div className="grid grid-cols-1 gap-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -758,9 +772,21 @@ function App() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [favs, setFavs] = useState(() => load(LS_FAV, []));
-  const [growth, setGrowthMap] = useState(() => load(LS_GROWTH, {}));
-  useEffect(() => store(LS_GROWTH, growth), [growth]);
-  const setGrowth = (t, g) => setGrowthMap((m) => { const n = { ...m }; if (g === null || g === undefined) delete n[t]; else n[t] = g; return n; });
+  // Egna antaganden per bolag: { TICKER: { growth, margin, targetPE, discount } }
+  const [assume, setAssumeMap] = useState(() => {
+    const m = load(LS_ASSUME, null);
+    if (m) return m;
+    const old = load(LS_GROWTH, {}); // flytta över gamla tillväxtvärden
+    return Object.fromEntries(Object.entries(old).map(([t, g]) => [t, { growth: g }]));
+  });
+  useEffect(() => store(LS_ASSUME, assume), [assume]);
+  const setAssume = (t, k, v) => setAssumeMap((m) => {
+    const cur = { ...(m[t] || {}) };
+    if (v === null || v === undefined) delete cur[k]; else cur[k] = v;
+    const n = { ...m };
+    if (Object.keys(cur).length) n[t] = cur; else delete n[t];
+    return n;
+  });
   const [route, setRoute] = useState(parseHash);
   const [ai, setAi] = useState(null);
   useEffect(() => { fetch(`./ai.json?t=${new Date().toDateString()}`).then((r) => (r.ok ? r.json() : null)).then(setAi).catch(() => {}); }, []);
@@ -784,10 +810,10 @@ function App() {
   const toggleFav = (t) => setFavs((f) => (f.includes(t) ? f.filter((x) => x !== t) : [...f, t]));
 
   const companies = useMemo(() => (data ? data.companies.map((c) => {
-    const g = growth[c.ticker];
-    const forecast = g === undefined ? c.forecast : { ...c.forecast, growth: g, growthOverridden: true, growthApp: c.forecast.growth };
+    const own = assume[c.ticker];
+    const forecast = !own ? c.forecast : { ...c.forecast, ...own, own, app: c.forecast, growthOverridden: own.growth !== undefined };
     return { ...c, forecast, ai: ai?.items?.[c.ticker] || null };
-  }) : []), [data, ai, growth]);
+  }) : []), [data, ai, assume]);
   const rows = useMemo(() => (data ? companies.map((c) => {
     const a = analyze(c);
     return { c, a, s: scores(a), v: verdict(a), fit: bestFit(a) };
@@ -810,7 +836,7 @@ function App() {
         {err && <Card><p className="text-sm">{err}</p></Card>}
         {!data && !err && <p className="py-20 text-center text-muted">Läser in börsdata…</p>}
         {data && !route.ticker && <Home data={data} rows={rows} open={(t) => go(t)} favs={favs} toggleFav={toggleFav} />}
-        {data && c && <CompanyView key={c.ticker} c={c} rows={rows} tab={route.tab} setTab={(t) => history.replaceState(null, '', `#${c.ticker}/${t}`) || setRoute({ ticker: c.ticker, tab: t })} back={() => go(null)} open={(t) => go(t)} favs={favs} toggleFav={toggleFav} setGrowth={setGrowth} />}
+        {data && c && <CompanyView key={c.ticker} c={c} rows={rows} tab={route.tab} setTab={(t) => history.replaceState(null, '', `#${c.ticker}/${t}`) || setRoute({ ticker: c.ticker, tab: t })} back={() => go(null)} open={(t) => go(t)} favs={favs} toggleFav={toggleFav} setAssume={setAssume} />}
         {data && route.ticker && !c && <Card><p className="text-sm">Hittade inte {route.ticker}. <a href="#" className="text-primary underline">Till startsidan</a></p></Card>}
         <p className="mt-10 text-center text-xs text-muted">Ett analysverktyg, inte investeringsrådgivning. Köplägen räknas fram automatiskt ur Yahoo Finance-data (ca 15 min fördröjning) och kan innehålla fel – kontrollera mot bolagets rapporter innan du köper.</p>
       </main>
