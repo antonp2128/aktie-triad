@@ -146,7 +146,7 @@ export function forecastCalc(d) {
   const r = (N(f.discount) ?? 10) / 100, shares = N(d.shares), price = N(d.price), eps0 = N(m.eps);
   if (rev === null || mg === null || !shares) return { ready: false, years: [], upside: null, fair: null };
   // Tillväxten avtar år för år mot högst 3 % i år 5 (försiktigt, som i en DCF-modell)
-  const gLong = Math.min(g, 3);
+  const gLong = f.growthOverridden ? g : Math.min(g, 3); // eget antagande gäller hela perioden
   let revenue = rev;
   const years = [1, 2, 3, 4, 5].map((t) => {
     const gt = g + ((gLong - g) * (t - 1)) / 4;
