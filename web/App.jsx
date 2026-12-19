@@ -11,6 +11,7 @@ import {
 import {
   INVESTORS, analyze, conclusion, bestFit, scores, verdict, num, fmt, kr, pctTxt,
 } from './data.js';
+import { EXPLAIN_GRAHAM, EXPLAIN_BUFFETT, EXPLAIN_FISHER } from './explain.js';
 
 const LS_FAV = 'triad.favs.v1';
 const LS_GROWTH = 'triad.growth.v1';
@@ -129,19 +130,22 @@ const toneFor = (pct) => (pct >= 70 ? 'pass' : pct >= 40 ? 'warn' : 'fail');
 
 /* ---------- Flikar ---------- */
 
-function CriteriaList({ rows }) {
+function CriteriaList({ rows, explain = {} }) {
   return (
     <ul className="divide-y divide-line">
       {rows.map((r) => (
-        <li key={r.key} className="grid gap-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
-          <div>
-            <div className="text-sm font-medium">{r.label}</div>
-            <div className="text-xs text-muted">Krav: {r.rule}{r.note ? ` · ${r.note}` : ''}</div>
+        <li key={r.key} className="py-4">
+          <div className="grid gap-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-4">
+            <div>
+              <div className="text-[15px] font-semibold">{r.label}</div>
+              <div className="text-xs text-muted">Krav: {r.rule}{r.note ? ` · ${r.note}` : ''}</div>
+            </div>
+            <div className="flex items-center gap-3 sm:justify-end">
+              <span className="text-sm font-semibold tabular-nums">{r.value}</span>
+              <Pill status={r.status} />
+            </div>
           </div>
-          <div className="flex items-center gap-3 sm:justify-end">
-            <span className="text-sm font-semibold tabular-nums">{r.value}</span>
-            <Pill status={r.status} />
-          </div>
+          {explain[r.key] && <p className="mt-2 max-w-[75ch] text-sm leading-relaxed text-ink/80">{explain[r.key]}</p>}
         </li>
       ))}
     </ul>
@@ -153,7 +157,7 @@ function GrahamTab({ d, a }) {
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <Card title="Grahams 7 kriterier för den försiktiga investeraren" icon={Landmark} aside={<span className="text-sm font-semibold tabular-nums">{fmt(a.gr.pct, 0)} % uppfyllt</span>}>
-        <CriteriaList rows={a.gr.rows} />
+        <CriteriaList rows={a.gr.rows} explain={EXPLAIN_GRAHAM} />
       </Card>
       <div className="grid grid-cols-1 content-start gap-3">
         <Stat label="Graham-talet (inneboende värde)" value={kr(a.gr.gNumber)} tone="primary" note="√(22,5 × vinst per aktie × eget kapital per aktie)" />
@@ -169,7 +173,7 @@ function BuffettTab({ a }) {
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <Card title="Buffetts kvalitetskrav" icon={ShieldCheck} aside={<span className="text-sm font-semibold tabular-nums">{fmt(a.bu.pct, 0)} % uppfyllt</span>}>
-        <CriteriaList rows={a.bu.rows} />
+        <CriteriaList rows={a.bu.rows} explain={EXPLAIN_BUFFETT} />
       </Card>
       <div className="grid grid-cols-1 content-start gap-3">
         <Stat label="EV/EBIT (live)" value={fmt(a.bu.L.evEbit, 1)} note="Företagsvärde / rörelseresultat 12 mån" />
@@ -187,13 +191,14 @@ function FisherTab({ a }) {
       <Card title="Fishers 15 punkter" icon={Sprout} aside={<span className="text-sm font-semibold tabular-nums">{fmt(fi.pct, 0)} % av maxpoäng · {fi.scored} av 15 bedömda</span>}>
         <ul className="divide-y divide-line">
           {fi.rows.map((r) => (
-            <li key={r.key} className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_200px] sm:items-center sm:gap-6">
+            <li key={r.key} className="grid gap-2 py-4 sm:grid-cols-[minmax(0,1fr)_200px] sm:items-start sm:gap-6">
               <div>
                 <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
                   <span className="text-muted tabular-nums">{r.key}</span>{r.q}
                   <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${r.ai ? 'bg-primary/10 text-primary' : 'bg-line/70 text-muted'}`}>{r.ai ? 'AI-bedömning' : 'Siffror'}</span>
                 </div>
-                <div className="mt-0.5 text-xs text-muted">{r.why}</div>
+                <div className="mt-0.5 text-xs text-muted">{r.ai ? 'AI:ns bedömning: ' : 'Mätt: '}{r.why}</div>
+                <p className="mt-2 max-w-[75ch] text-sm leading-relaxed text-ink/80">{EXPLAIN_FISHER[r.key]}</p>
               </div>
               <div className="flex items-center gap-3">
                 <div className="flex flex-1 gap-1" aria-label={r.score ? `${r.score} av 5` : 'Ej bedömd'}>
