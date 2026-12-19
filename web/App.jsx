@@ -763,6 +763,16 @@ function MarketStatus({ data }) {
 
 /* ---------- Appen ---------- */
 
+// Ny version publicerad? Ladda om automatiskt (webbläsaren sparar annars sidan i upp till 10 min)
+const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : 'dev';
+function checkVersion() {
+  fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((v) => {
+    if (v && v.build && BUILD !== 'dev' && v.build !== BUILD) {
+      const u = new URL(location.href); u.searchParams.set('v', v.build); location.replace(u.toString());
+    }
+  }).catch(() => {});
+}
+
 const parseHash = () => {
   const [t, tab] = decodeURIComponent(location.hash.slice(1)).split('/');
   return { ticker: t || null, tab: TABS.some((x) => x.id === tab) ? tab : 'graham' };
@@ -793,13 +803,13 @@ function App() {
 
   useEffect(() => {
     let first = true;
-    const pull = () => fetch(`./data.json?t=${Date.now()}`)
+    const pull = () => fetch(`./data.json?t=${Date.now()}`, { cache: 'no-store' })
       .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then((j) => { setData(j); setErr(''); first = false; })
       .catch(() => { if (first) setErr('Kunde inte läsa in börsdatan. Första hämtningen kanske inte har körts än – vänta några minuter och ladda om.'); });
-    pull();
-    const id = setInterval(() => { if (!document.hidden) pull(); }, 3 * 60 * 1000);
-    const vis = () => { if (!document.hidden) pull(); };
+    pull(); checkVersion();
+    const id = setInterval(() => { if (!document.hidden) { pull(); checkVersion(); } }, 3 * 60 * 1000);
+    const vis = () => { if (!document.hidden) { pull(); checkVersion(); } };
     document.addEventListener('visibilitychange', vis);
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', vis); };
   }, []);
